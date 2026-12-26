@@ -13,7 +13,12 @@ const schema = z.object({
   DB_NAME: z.string().default('tomato'),
   DB_POOL_SIZE: z.coerce.number().int().positive().default(20),
   REDIS_URL: z.string().default('redis://127.0.0.1:6380/0'),
-  // Turns on /api/eval/*. Leave it off anywhere that is not being evaluated.
+  JWT_SECRET: z.string().min(32),
+  JWT_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
+  // Optional. When both are set, `migrate` creates this admin if it does not exist.
+  ADMIN_EMAIL: z.email().optional(),
+  ADMIN_PASSWORD: z.string().min(12).max(72).optional(),
+  // Turns on /api/eval/* and the tokens it issues. Leave it off anywhere that is not being evaluated.
   EVAL_MODE: flag,
 });
 

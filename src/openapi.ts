@@ -28,6 +28,61 @@ export const errorSchema = registry.register(
   }),
 );
 
+type RouteDoc = {
+  method: 'get' | 'post' | 'patch' | 'delete';
+  path: string;
+  tag: string;
+  summary: string;
+  description?: string;
+  auth?: boolean;
+  params?: z.ZodObject;
+  query?: z.ZodObject;
+  headers?: z.ZodObject;
+  body?: z.ZodType;
+  status?: number;
+  response: z.ZodType;
+  errors?: Record<number, string>;
+};
+
+/** Documents one JSON route. Validation and login errors are added automatically. */
+export function documentRoute(doc: RouteDoc) {
+  const errors: Record<number, string> = {};
+  if (doc.body) errors[400] = 'The request is not valid';
+  if (doc.auth) {
+    errors[401] = 'Missing or invalid token';
+    errors[403] = 'Not allowed for this user';
+  }
+  Object.assign(errors, doc.errors);
+  registry.registerPath({
+    method: doc.method,
+    path: doc.path,
+    tags: [doc.tag],
+    summary: doc.summary,
+    ...(doc.description && { description: doc.description }),
+    ...(doc.auth && { security: [{ bearerAuth: [] }] }),
+    request: {
+      ...(doc.params && { params: doc.params }),
+      ...(doc.query && { query: doc.query }),
+      ...(doc.headers && { headers: doc.headers }),
+      ...(doc.body && {
+        body: { required: true, content: { 'application/json': { schema: doc.body } } },
+      }),
+    },
+    responses: {
+      [doc.status ?? 200]: {
+        description: 'Success',
+        content: { 'application/json': { schema: doc.response } },
+      },
+      ...Object.fromEntries(
+        Object.entries(errors).map(([status, description]) => [
+          status,
+          { description, content: { 'application/json': { schema: errorSchema } } },
+        ]),
+      ),
+    },
+  });
+}
+
 export function buildOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({
     openapi: '3.1.0',

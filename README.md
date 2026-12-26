@@ -9,7 +9,8 @@ MySQL holds all transactional data. Redis holds rider locations, queues and live
 
 Needs Docker.
 
-1. Copy `.env.example` to `.env` and set both passwords.
+1. Copy `.env.example` to `.env` and set the passwords and `JWT_SECRET`.
+   Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` too if you want an admin account.
 2. Run `docker compose up -d --build --wait`. Migrations run automatically.
 3. Open http://localhost:3000/docs for the API and http://localhost:3000/health for status.
 
@@ -28,6 +29,16 @@ npm run dev:worker   # worker with reload
 npm run typecheck
 npm test             # uses the real MySQL and Redis, in the tomato_test database
 ```
+
+## Auth and roles
+
+`POST /api/auth/register` creates a customer, restaurant or rider and returns a JWT.
+`POST /api/auth/login` returns one for an existing account. Send it as `Authorization: Bearer <token>`.
+Admins cannot register; the migrate step creates one from the environment.
+
+With `EVAL_MODE=true`, `POST /api/eval/actors` creates test actors and returns their tokens.
+These accounts have no email or password, so they cannot log in, and they can never be admins.
+Their tokens stop working when `EVAL_MODE` is off.
 
 ## Conventions
 

@@ -37,7 +37,9 @@ export async function migrate(): Promise<string[]> {
 
 if (import.meta.main) {
   const { pool } = await import('./db.js');
+  const { seedAdmin } = await import('./auth/service.js');
   const applied = await migrate();
+  await seedAdmin();
   logger.info({ applied }, 'migrations complete');
   await pool.end();
 }

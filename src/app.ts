@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
+import { authRouter } from './auth/routes.js';
+import { config } from './config.js';
 import { errorHandler, notFoundHandler } from './errors.js';
+import { evalRouter } from './eval/routes.js';
 import { healthRouter } from './health.js';
 import { buildOpenApiDocument } from './openapi.js';
+import { restaurantRouter } from './restaurants/routes.js';
 
 export function createApp() {
   const app = express();
@@ -17,6 +21,9 @@ export function createApp() {
   app.use(express.json({ limit: '100kb' }));
 
   app.use(healthRouter);
+  app.use('/api/auth', authRouter);
+  app.use('/api/restaurants', restaurantRouter);
+  if (config.EVAL_MODE) app.use('/api/eval', evalRouter());
 
   const document = buildOpenApiDocument();
   app.get('/docs/openapi.json', (_req, res) => {
