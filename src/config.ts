@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 const flag = z.enum(['true', 'false']).default('false').transform((v) => v === 'true');
 
+// Published in the hackathon brief, so anyone can sign events with it.
+const PUBLIC_WEBHOOK_SECRET = 'whsec_aiopen_r2_test';
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().default(3000),
@@ -18,11 +21,18 @@ const schema = z.object({
   // Optional. When both are set, `migrate` creates this admin if it does not exist.
   ADMIN_EMAIL: z.email().optional(),
   ADMIN_PASSWORD: z.string().min(12).max(72).optional(),
+  WEBHOOK_SECRET: z.string().min(16),
+  WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().positive().default(300),
+  // Where the mock payment provider sends its events. Defaults to this API.
+  WEBHOOK_URL: z.url().optional(),
   // Travel estimates: straight-line distance x road factor, at an average speed.
   ROAD_FACTOR: z.coerce.number().min(1).default(1.3),
   RIDER_SPEED_KMH: z.coerce.number().positive().default(25),
   // Turns on /api/eval/* and the tokens it issues. Leave it off anywhere that is not being evaluated.
   EVAL_MODE: flag,
+}).refine((env) => env.EVAL_MODE || env.WEBHOOK_SECRET !== PUBLIC_WEBHOOK_SECRET, {
+  path: ['WEBHOOK_SECRET'],
+  message: 'The public test secret is only allowed with EVAL_MODE=true',
 });
 
 const parsed = schema.safeParse(process.env);

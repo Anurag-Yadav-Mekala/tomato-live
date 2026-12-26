@@ -9,7 +9,7 @@ MySQL holds all transactional data. Redis holds rider locations, queues and live
 
 Needs Docker.
 
-1. Copy `.env.example` to `.env` and set the passwords and `JWT_SECRET`.
+1. Copy `.env.example` to `.env` and set the passwords, `JWT_SECRET` and `WEBHOOK_SECRET`.
    Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` too if you want an admin account.
 2. Run `docker compose up -d --build --wait`. Migrations run automatically.
 3. Open http://localhost:3000/docs for the API and http://localhost:3000/health for status.
@@ -71,6 +71,29 @@ Their tokens stop working when `EVAL_MODE` is off.
 An admin may do any of these. Anything else is a 409 `ILLEGAL_TRANSITION`.
 Every change locks the order row first, then the rider, then the offer. Cancelling refunds a paid
 order, withdraws a pending offer and frees the rider's slot in the same transaction.
+
+## Payments
+
+All payments are simulated. The provider sends `POST /api/payments/webhook` with
+`X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`:
+
+```json
+{ "id": "evt_1", "type": "payment.succeeded", "data": { "order_id": "<uuid>", "amount": 36000 } }
+```
+
+`amount` must equal the order's `total`, in paise.
+
+| Event | Response |
+| --- | --- |
+| Missing or wrong signature, or a timestamp more than 5 minutes off | 401 |
+| Unknown order | 404 |
+| Wrong amount | 422, and the event id stays unused |
+| Valid | 200, order is `PAID` |
+| Event id seen before | 200 with `"duplicate": true`, nothing changes |
+| Order already cancelled | 200, payment is recorded and refunded |
+
+`POST /api/payments/orders/:id/pay` lets a customer pay their own order through the mock
+provider, which signs an event and sends it to the webhook over HTTP.
 
 ## Conventions
 

@@ -8,6 +8,7 @@ import { evalRouter } from './eval/routes.js';
 import { healthRouter } from './health.js';
 import { buildOpenApiDocument } from './openapi.js';
 import { orderRouter } from './orders/routes.js';
+import { paymentRouter, webhookRouter } from './payments/routes.js';
 import { restaurantRouter } from './restaurants/routes.js';
 
 export function createApp() {
@@ -19,12 +20,15 @@ export function createApp() {
     res.setHeader('X-Request-Id', res.locals.requestId);
     next();
   });
+  // Before the JSON parser, because signatures cover the exact bytes received.
+  app.use('/api/payments/webhook', webhookRouter);
   app.use(express.json({ limit: '100kb' }));
 
   app.use(healthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/restaurants', restaurantRouter);
   app.use('/api/orders', orderRouter);
+  app.use('/api/payments', paymentRouter);
   if (config.EVAL_MODE) app.use('/api/eval', evalRouter());
 
   const document = buildOpenApiDocument();

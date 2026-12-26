@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool } from '../src/db.js';
 import type { Actor } from './helpers.js';
-import { adminToken, app, closeAll, createActors, get, placeOrder, post, row, setStatus } from './helpers.js';
+import { adminToken, app, closeAll, createActors, get, pay, placeOrder, post, row, setStatus } from './helpers.js';
 
 let customer: Actor;
 let otherCustomer: Actor;
@@ -32,13 +32,6 @@ async function newOrder(): Promise<string> {
   return (await placeOrder(customer, order()).expect(201)).body.id;
 }
 
-// Payment and dispatch arrive in later phases, so these write the same rows directly.
-async function pay(orderId: string) {
-  await pool.query("UPDATE orders SET payment_status = 'PAID' WHERE id = ?", [orderId]);
-  await pool.query('INSERT INTO payments (order_id, amount, event_id) SELECT id, total, id FROM orders WHERE id = ?', [
-    orderId,
-  ]);
-}
 async function readyOrder() {
   const id = await newOrder();
   await pay(id);
@@ -46,6 +39,7 @@ async function readyOrder() {
   await setStatus(id, restaurant.token, 'READY').expect(200);
   return id;
 }
+// Dispatch arrives in phase 6, so this writes the same rows directly.
 async function assign(orderId: string) {
   await pool.query("UPDATE orders SET rider_id = ?, dispatch_status = 'ASSIGNED' WHERE id = ?", [rider.id, orderId]);
   await pool.query('UPDATE riders SET active_orders = active_orders + 1 WHERE id = ?', [rider.id]);

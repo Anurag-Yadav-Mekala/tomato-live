@@ -79,6 +79,10 @@ describe('evaluation actors', () => {
     expect(jwt.decode(token)).toMatchObject({ eval: true });
 
     vi.stubEnv('EVAL_MODE', 'false');
+    // The public test secret is refused at startup without EVAL_MODE.
+    vi.resetModules();
+    await expect(import('../src/config.js')).rejects.toThrow(/public test secret/);
+    vi.stubEnv('WEBHOOK_SECRET', 'a-private-webhook-secret');
     vi.resetModules();
     const offApp = (await import('../src/app.js')).createApp();
     const off = { pool: (await import('../src/db.js')).pool, redis: (await import('../src/redis.js')).redis };

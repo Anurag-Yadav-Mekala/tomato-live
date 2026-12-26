@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2/promise';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
@@ -32,6 +32,30 @@ export const placeOrder = (customer: Actor, body: object, key: string = randomUU
 
 export const setStatus = (orderId: string, token: string, status: string) =>
   post(`/api/orders/${orderId}/status`, token, { status });
+
+const now = () => Math.floor(Date.now() / 1000);
+
+/** Signs independently of the code under test, exactly as the brief describes. */
+export function sign(body: string, t: number | string = now(), secret = 'whsec_aiopen_r2_test') {
+  return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+}
+
+export const sendWebhook = (body: string, signature: string) =>
+  request(app)
+    .post('/api/payments/webhook')
+    .set('Content-Type', 'application/json')
+    .set('X-Signature', signature)
+    .send(body);
+
+export const paymentEvent = (orderId: string, amount: number, id: string = `evt_${randomUUID()}`) =>
+  JSON.stringify({ id, type: 'payment.succeeded', data: { order_id: orderId, amount } });
+
+/** Pays an order through the webhook. */
+export async function pay(orderId: string) {
+  const { total } = await row('SELECT total FROM orders WHERE id = ?', [orderId]);
+  const body = paymentEvent(orderId, total);
+  await sendWebhook(body, sign(body)).expect(200);
+}
 
 export async function row(sql: string, values: unknown[]): Promise<RowDataPacket> {
   const [rows] = await pool.query<RowDataPacket[]>(sql, values);
