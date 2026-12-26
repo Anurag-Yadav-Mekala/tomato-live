@@ -1,0 +1,26 @@
+import { z } from 'zod';
+
+const flag = z.enum(['true', 'false']).default('false').transform((v) => v === 'true');
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().default(3000),
+  LOG_LEVEL: z.string().default('info'),
+  DB_HOST: z.string().default('127.0.0.1'),
+  DB_PORT: z.coerce.number().int().default(3307),
+  DB_USER: z.string().default('tomato'),
+  DB_PASSWORD: z.string().min(1),
+  DB_NAME: z.string().default('tomato'),
+  DB_POOL_SIZE: z.coerce.number().int().positive().default(20),
+  REDIS_URL: z.string().default('redis://127.0.0.1:6380/0'),
+  // Turns on /api/eval/*. Leave it off anywhere that is not being evaluated.
+  EVAL_MODE: flag,
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  // Names and reasons only: never print the values.
+  throw new Error(`Invalid environment:\n${z.prettifyError(parsed.error)}`);
+}
+
+export const config = parsed.data;

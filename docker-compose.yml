@@ -1,0 +1,80 @@
+name: tomato-live
+
+x-app: &app
+  build: .
+  image: tomato-live
+  env_file: .env
+  environment: &app-env
+    NODE_ENV: production
+    DB_HOST: mysql
+    DB_PORT: 3306
+    REDIS_URL: redis://redis:6379/0
+  restart: unless-stopped
+
+services:
+  mysql:
+    image: mysql:8.4
+    command: --default-time-zone=+00:00 --character-set-server=utf8mb4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set it in .env}
+      MYSQL_DATABASE: tomato
+      MYSQL_USER: tomato
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set it in .env}
+    # Ports are open to this machine only, for local development and tests.
+    ports: ["127.0.0.1:3307:3306"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP on purpose: the first-start setup server only listens on the socket.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysqladmin ping -h 127.0.0.1 -u tomato --silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # AOF keeps queued jobs across restarts. BullMQ requires noeviction.
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
+    ports: ["127.0.0.1:6380:6379"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: node dist/migrate.js
+    restart: "no"
+    depends_on:
+      mysql: { condition: service_healthy }
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      PORT: 3000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    <<: *app
+    command: node dist/worker.js
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+volumes:
+  mysql-data:
+  redis-data:
