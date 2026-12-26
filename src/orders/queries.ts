@@ -90,6 +90,14 @@ export async function loadOrder(id: string): Promise<Order> {
 
 export async function getOrder(user: AuthUser, id: string): Promise<Order> {
   const order = await loadOrder(id);
+  // A rider may also look at an order they are being offered.
+  if (user.role === 'rider' && order.dispatch_status === 'OFFERED') {
+    const [offers] = await pool.query<RowDataPacket[]>(
+      "SELECT 1 FROM rider_offers WHERE order_id = ? AND rider_id = ? AND status = 'PENDING'",
+      [id, user.id],
+    );
+    if (offers.length > 0) return order;
+  }
   assertParticipant(user, order);
   return order;
 }

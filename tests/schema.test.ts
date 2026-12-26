@@ -31,7 +31,7 @@ async function addOrder(fields: Record<string, unknown> = {}) {
 
 function addOffer(orderId: string, status = 'PENDING') {
   return pool.query('INSERT INTO rider_offers SET ?', [
-    { id: randomUUID(), order_id: orderId, rider_id: rider, round: 1, status, distance_m: 10, expires_at: new Date() },
+    { id: randomUUID(), order_id: orderId, rider_id: rider, status, distance_m: 10, expires_at: new Date() },
   ]);
 }
 
@@ -42,7 +42,11 @@ beforeAll(async () => {
   await pool.query('INSERT INTO riders (id, capacity) VALUES (?, 2)', [rider]);
 });
 
-afterAll(() => pool.end());
+afterAll(async () => {
+  // These offers were written without reserving a slot, so no dispatch test should find them.
+  await pool.query("UPDATE rider_offers SET status = 'CANCELLED' WHERE rider_id = ?", [rider]);
+  await pool.end();
+});
 
 describe('database rules', () => {
   it('does not apply a migration twice', async () => {

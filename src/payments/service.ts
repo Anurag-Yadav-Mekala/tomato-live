@@ -2,7 +2,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { pool, withTransaction } from '../db.js';
 import { AppError } from '../errors.js';
-import { lockOrder } from '../orders/status.js';
+import { lockOrder } from '../orders/lock.js';
 import { idSchema } from '../validation.js';
 
 export const paymentEventSchema = z.object({
@@ -23,8 +23,7 @@ export async function applyPayment(event: PaymentEvent): Promise<PaymentResult> 
   try {
     return await withTransaction(async (conn) => {
       const order = await lockOrder(conn, orderId);
-      const [totals] = await conn.query<RowDataPacket[]>('SELECT total FROM orders WHERE id = ?', [orderId]);
-      if (totals[0]!.total !== amount) {
+      if (order.total !== amount) {
         throw new AppError(422, 'AMOUNT_MISMATCH', 'The amount does not match the order total');
       }
       await conn.query('INSERT INTO payment_events SET ?', [

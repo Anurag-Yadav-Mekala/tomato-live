@@ -107,6 +107,32 @@ Riders send `POST /api/riders/:id/location` with `{"lat": 12.97, "lng": 77.59}` 
 - The last known position stays for 10 minutes so tracking can show it as stale. Then the worker removes it.
 - To scale past one Redis, split both keys by city, since a dispatch search never crosses cities.
 
+## Dispatch
+
+When an order becomes READY the API commits, then adds a job. The worker does the rest:
+
+1. Find online riders around the restaurant within 3 km, then 5 km, then 10 km, nearest first.
+2. Offer the order to the nearest one with a free slot. Riders who already declined or missed it
+   are used only when nobody else is left, and not within 30 seconds.
+3. The rider has 30 seconds to `accept` or `reject`. Otherwise the order moves to the next rider.
+4. If nobody is free, try again every 2 seconds, or every 30 seconds after 60 failed searches.
+   When a rider frees a slot, the longest-waiting orders around them are tried at once.
+
+**No order goes to two riders and no rider goes over capacity**, because:
+
+- `active_orders + reserved_slots` never passes `capacity`. An offer reserves a slot, so a rider
+  can always take what they were offered.
+- Each change locks the order row, then the rider row, then the offer row, and checks again after locking.
+- Two database rules back this up: a unique index allows one open or accepted offer per order,
+  and a check constraint limits the rider's load.
+
+**Late accepts** compare the offer's expiry time with the database clock while holding the locks.
+They get a 409 `OFFER_EXPIRED` even if the expiry job has not run yet.
+
+**Lost work** is found again from MySQL. Once a second, a recovery loop looks for expired offers and
+waiting orders that are due. Jobs only say "look at this now", so running one twice does nothing.
+There is at most one running and one waiting job per order.
+
 ## Conventions
 
 - Money is integer paise. Times are UTC. Ids are UUID strings.

@@ -39,7 +39,7 @@ async function readyOrder() {
   await setStatus(id, restaurant.token, 'READY').expect(200);
   return id;
 }
-// Dispatch arrives in phase 6, so this writes the same rows directly.
+// Dispatch has its own tests, so this writes the same rows directly.
 async function assign(orderId: string) {
   await pool.query("UPDATE orders SET rider_id = ?, dispatch_status = 'ASSIGNED' WHERE id = ?", [rider.id, orderId]);
   await pool.query('UPDATE riders SET active_orders = active_orders + 1 WHERE id = ?', [rider.id]);
@@ -229,7 +229,7 @@ describe('cancellation', () => {
     const id = await readyOrder();
     const offerId = randomUUID();
     await pool.query('INSERT INTO rider_offers SET ?', [
-      { id: offerId, order_id: id, rider_id: rider.id, round: 1, distance_m: 5, expires_at: new Date(Date.now() + 30_000) },
+      { id: offerId, order_id: id, rider_id: rider.id, distance_m: 5, expires_at: new Date(Date.now() + 30_000) },
     ]);
     await pool.query('UPDATE riders SET reserved_slots = 1 WHERE id = ?', [rider.id]);
     await setStatus(id, restaurant.token, 'CANCELLED').expect(200);

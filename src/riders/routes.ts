@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { currentUser, requireAuth } from '../auth/tokens.js';
+import { acceptOffer, listOffers, rejectOffer } from '../dispatch/offers.js';
 import { AppError } from '../errors.js';
 import { documentRoute } from '../openapi.js';
 import { idSchema, locationSchema, parseId } from '../validation.js';
@@ -63,4 +64,51 @@ documentRoute({
 riderRouter.get('/:id', requireAuth('rider', 'admin'), async (req, res) => {
   const id = currentUser(res).role === 'admin' ? parseId(req.params.id, 'Rider') : ownRiderId(req.params.id, res);
   res.json(await getRider(id));
+});
+
+documentRoute({
+  method: 'get',
+  path: '/api/riders/{id}/offers',
+  tag: 'Dispatch',
+  summary: 'List your open offers',
+  auth: true,
+  params,
+  response: z.object({ offers: z.array(z.object({ offer_id: idSchema, order_id: idSchema })) }),
+});
+riderRouter.get('/:id/offers', requireAuth('rider'), async (req, res) => {
+  res.json({ offers: await listOffers(ownRiderId(req.params.id, res)) });
+});
+
+const offerParams = z.object({ id: idSchema, offerId: idSchema });
+const offerErrors = { 404: 'Offer not found', 409: 'The offer has expired or was already closed' };
+
+documentRoute({
+  method: 'post',
+  path: '/api/riders/{id}/offers/{offerId}/accept',
+  tag: 'Dispatch',
+  summary: 'Accept an offer within 30 seconds',
+  description: 'Accepting the same offer again answers 200 and changes nothing.',
+  auth: true,
+  params: offerParams,
+  response: z.object({ offer_id: idSchema, order_id: idSchema, status: z.literal('ACCEPTED') }),
+  errors: offerErrors,
+});
+riderRouter.post('/:id/offers/:offerId/accept', requireAuth('rider'), async (req, res) => {
+  const riderId = ownRiderId(req.params.id, res);
+  res.json(await acceptOffer(riderId, parseId(req.params.offerId, 'Offer')));
+});
+
+documentRoute({
+  method: 'post',
+  path: '/api/riders/{id}/offers/{offerId}/reject',
+  tag: 'Dispatch',
+  summary: 'Decline an offer, so it moves to the next rider now',
+  auth: true,
+  params: offerParams,
+  response: z.object({ offer_id: idSchema, order_id: idSchema, status: z.literal('REJECTED') }),
+  errors: offerErrors,
+});
+riderRouter.post('/:id/offers/:offerId/reject', requireAuth('rider'), async (req, res) => {
+  const riderId = ownRiderId(req.params.id, res);
+  res.json(await rejectOffer(riderId, parseId(req.params.offerId, 'Offer')));
 });

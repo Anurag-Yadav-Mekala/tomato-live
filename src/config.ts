@@ -27,6 +27,15 @@ const schema = z.object({
   WEBHOOK_URL: z.url().optional(),
   // A rider silent for this long is offline and gets no offers.
   RIDER_OFFLINE_SECONDS: z.coerce.number().int().positive().default(60),
+  OFFER_TTL_SECONDS: z.coerce.number().int().positive().default(30),
+  // Search distances from the restaurant, tried in this order.
+  DISPATCH_RADII_M: z
+    .string()
+    .default('3000,5000,10000')
+    .transform((v) => v.split(',').map(Number))
+    .pipe(z.array(z.number().positive()).min(1)),
+  // How soon an order that found no free rider is tried again.
+  DISPATCH_RETRY_SECONDS: z.coerce.number().positive().default(2),
   // Travel estimates: straight-line distance x road factor, at an average speed.
   ROAD_FACTOR: z.coerce.number().min(1).default(1.3),
   RIDER_SPEED_KMH: z.coerce.number().positive().default(25),

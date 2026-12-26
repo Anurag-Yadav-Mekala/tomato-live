@@ -14,6 +14,26 @@ Object.assign(process.env, {
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6380/1',
 });
 
+const dispatchTests = 'tests/dispatch*.test.ts';
+
 export default defineConfig({
-  test: { include: ['tests/**/*.test.ts'], globalSetup: 'tests/global-setup.ts' },
+  test: {
+    globalSetup: 'tests/global-setup.ts',
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'api',
+          include: ['tests/**/*.test.ts'],
+          exclude: [dispatchTests],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        // Dispatch acts on every order in the database, so these run afterwards, one at a time.
+        extends: true,
+        test: { name: 'dispatch', include: [dispatchTests], fileParallelism: false, sequence: { groupOrder: 1 } },
+      },
+    ],
+  },
 });

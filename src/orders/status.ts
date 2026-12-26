@@ -1,38 +1,17 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { AuthUser } from '../auth/tokens.js';
 import { withTransaction } from '../db.js';
+import { enqueueDispatch, enqueueRiderFree } from '../dispatch/queue.js';
 import { AppError } from '../errors.js';
+import { lockOrder } from './lock.js';
+import type { OrderRow } from './lock.js';
 import { assertParticipant, loadOrder } from './queries.js';
 import type { Order } from './schemas.js';
 import { checkTransition } from './transitions.js';
 import type { OrderStatus } from './transitions.js';
 
-export type OrderRow = {
-  id: string;
-  customer_id: string;
-  restaurant_id: string;
-  rider_id: string | null;
-  status: OrderStatus;
-  payment_status: 'PENDING' | 'PAID' | 'REFUNDED';
-  dispatch_status: 'NONE' | 'SEARCHING' | 'OFFERED' | 'ASSIGNED';
-};
-
-/**
- * Locks an order until the transaction ends. Everything that changes an order, its
- * offers or its rider's counters takes this lock first, then the rider, then the offer.
- */
-export async function lockOrder(conn: PoolConnection, id: string): Promise<OrderRow> {
-  const [rows] = await conn.query<RowDataPacket[]>(
-    `SELECT id, customer_id, restaurant_id, rider_id, status, payment_status, dispatch_status
-     FROM orders WHERE id = ? FOR UPDATE`,
-    [id],
-  );
-  if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'Order not found');
-  return rows[0] as OrderRow;
-}
-
 export async function changeStatus(user: AuthUser, id: string, to: OrderStatus, reason?: string): Promise<Order> {
-  await withTransaction(async (conn) => {
+  const freedRiderId = await withTransaction(async (conn) => {
     const order = await lockOrder(conn, id);
     assertParticipant(user, order);
 
@@ -60,7 +39,7 @@ export async function changeStatus(user: AuthUser, id: string, to: OrderStatus, 
       if (order.payment_status === 'PAID') changes.payment_status = 'REFUNDED';
     }
 
-    if (to === 'DELIVERED' || to === 'CANCELLED') await releaseRider(conn, order);
+    const freed = to === 'DELIVERED' || to === 'CANCELLED' ? await releaseRider(conn, order) : null;
     if (changes.payment_status === 'REFUNDED') {
       await conn.query('UPDATE payments SET refunded_at = NOW(3) WHERE order_id = ?', [id]);
     }
@@ -75,26 +54,31 @@ export async function changeStatus(user: AuthUser, id: string, to: OrderStatus, 
         reason: reason ?? null,
       },
     ]);
+    return freed;
   });
+  // Only after the commit, so the worker always sees the new state.
+  if (to === 'READY') await enqueueDispatch([id]);
+  if (freedRiderId) await enqueueRiderFree(freedRiderId);
   return loadOrder(id);
 }
 
 /**
  * Frees the slot this order holds: an active one if a rider is assigned, or a reserved
  * one if an offer is pending. It runs once per order, because DELIVERED and CANCELLED
- * are final and the caller holds the order lock.
+ * are final and the caller holds the order lock. Returns the rider that was freed.
  */
-async function releaseRider(conn: PoolConnection, order: OrderRow) {
+async function releaseRider(conn: PoolConnection, order: OrderRow): Promise<string | null> {
   if (order.rider_id) {
     await conn.query('UPDATE riders SET active_orders = active_orders - 1 WHERE id = ?', [order.rider_id]);
-    return;
+    return order.rider_id;
   }
   const [offers] = await conn.query<RowDataPacket[]>(
     "SELECT id, rider_id FROM rider_offers WHERE order_id = ? AND status = 'PENDING'",
     [order.id],
   );
   const offer = offers[0];
-  if (!offer) return;
+  if (!offer) return null;
   await conn.query('UPDATE riders SET reserved_slots = reserved_slots - 1 WHERE id = ?', [offer.rider_id]);
   await conn.query("UPDATE rider_offers SET status = 'CANCELLED', responded_at = NOW(3) WHERE id = ?", [offer.id]);
+  return offer.rider_id;
 }

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { signToken } from '../src/auth/tokens.js';
 import { pool } from '../src/db.js';
+import { dispatchQueue } from '../src/dispatch/queue.js';
 import { redis } from '../src/redis.js';
 
 export const app = createApp();
@@ -12,6 +13,7 @@ export type Actor = { id: string; token: string };
 export type Actors = { riders: Actor[]; restaurants: Actor[]; customers: Actor[] };
 
 export async function closeAll() {
+  await dispatchQueue.close();
   await Promise.all([pool.end(), redis.quit()]);
 }
 
