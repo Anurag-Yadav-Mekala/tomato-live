@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { pool, withTransaction } from '../db.js';
 import { AppError } from '../errors.js';
 import { lockOrder } from '../orders/lock.js';
+import { publishOrderChange } from '../tracking/events.js';
 import { enqueueDispatch, enqueueExpiry, enqueueRiderFree } from './queue.js';
 
 // Every transaction here locks the order, then the rider, then the offer, and checks
@@ -50,7 +51,10 @@ export async function createOffer(
     );
     return 'created';
   });
-  if (result === 'created') await enqueueExpiry(offerId);
+  if (result === 'created') {
+    await enqueueExpiry(offerId);
+    await publishOrderChange(orderId);
+  }
   return result;
 }
 
@@ -96,6 +100,7 @@ export async function acceptOffer(riderId: string, offerId: string) {
       [riderId, orderId],
     );
   });
+  await publishOrderChange(orderId);
   return { offer_id: offerId, order_id: orderId, status: 'ACCEPTED' as const };
 }
 
@@ -110,6 +115,7 @@ async function closeOffer(conn: PoolConnection, offer: OfferRow, status: 'REJECT
 }
 
 async function searchAgain(offer: { order_id: string; rider_id: string }) {
+  await publishOrderChange(offer.order_id);
   await enqueueDispatch([offer.order_id]);
   await enqueueRiderFree(offer.rider_id);
 }

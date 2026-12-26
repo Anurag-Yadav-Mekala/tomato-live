@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool, withTransaction } from '../db.js';
 import { AppError } from '../errors.js';
 import { lockOrder } from '../orders/lock.js';
+import { publishOrderChange } from '../tracking/events.js';
 import { idSchema } from '../validation.js';
 
 export const paymentEventSchema = z.object({
@@ -21,7 +22,7 @@ export type PaymentResult = { duplicate: boolean; payment_status: 'PENDING' | 'P
 export async function applyPayment(event: PaymentEvent): Promise<PaymentResult> {
   const { order_id: orderId, amount } = event.data;
   try {
-    return await withTransaction(async (conn) => {
+    const result = await withTransaction(async (conn) => {
       const order = await lockOrder(conn, orderId);
       if (order.total !== amount) {
         throw new AppError(422, 'AMOUNT_MISMATCH', 'The amount does not match the order total');
@@ -42,8 +43,10 @@ export async function applyPayment(event: PaymentEvent): Promise<PaymentResult> 
         paymentStatus,
         orderId,
       ]);
-      return { duplicate: false, payment_status: paymentStatus };
+      return { duplicate: false, payment_status: paymentStatus } as const;
     });
+    await publishOrderChange(orderId);
+    return result;
   } catch (err) {
     if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err;
     const [rows] = await pool.query<RowDataPacket[]>('SELECT payment_status FROM orders WHERE id = ?', [orderId]);

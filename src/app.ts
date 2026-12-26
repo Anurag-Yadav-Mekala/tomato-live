@@ -11,6 +11,7 @@ import { orderRouter } from './orders/routes.js';
 import { paymentRouter, webhookRouter } from './payments/routes.js';
 import { restaurantRouter } from './restaurants/routes.js';
 import { riderRouter } from './riders/routes.js';
+import { trackingRouter } from './tracking/routes.js';
 
 export function createApp() {
   const app = express();
@@ -29,6 +30,7 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/restaurants', restaurantRouter);
   app.use('/api/orders', orderRouter);
+  app.use('/api/orders', trackingRouter);
   app.use('/api/payments', paymentRouter);
   app.use('/api/riders', riderRouter);
   if (config.EVAL_MODE) app.use('/api/eval', evalRouter());

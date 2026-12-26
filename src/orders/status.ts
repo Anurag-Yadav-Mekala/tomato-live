@@ -3,6 +3,7 @@ import type { AuthUser } from '../auth/tokens.js';
 import { withTransaction } from '../db.js';
 import { enqueueDispatch, enqueueRiderFree } from '../dispatch/queue.js';
 import { AppError } from '../errors.js';
+import { publishOrderChange } from '../tracking/events.js';
 import { lockOrder } from './lock.js';
 import type { OrderRow } from './lock.js';
 import { assertParticipant, loadOrder } from './queries.js';
@@ -57,6 +58,7 @@ export async function changeStatus(user: AuthUser, id: string, to: OrderStatus, 
     return freed;
   });
   // Only after the commit, so the worker always sees the new state.
+  await publishOrderChange(id);
   if (to === 'READY') await enqueueDispatch([id]);
   if (freedRiderId) await enqueueRiderFree(freedRiderId);
   return loadOrder(id);

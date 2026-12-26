@@ -36,6 +36,7 @@ const schema = z.object({
     .pipe(z.array(z.number().positive()).min(1)),
   // How soon an order that found no free rider is tried again.
   DISPATCH_RETRY_SECONDS: z.coerce.number().positive().default(2),
+  TRACKING_HEARTBEAT_SECONDS: z.coerce.number().positive().default(15),
   // Travel estimates: straight-line distance x road factor, at an average speed.
   ROAD_FACTOR: z.coerce.number().min(1).default(1.3),
   RIDER_SPEED_KMH: z.coerce.number().positive().default(25),

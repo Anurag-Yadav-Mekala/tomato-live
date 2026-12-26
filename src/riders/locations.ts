@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { redis } from '../redis.js';
+import { riderChannel } from '../tracking/events.js';
 import type { Location } from '../validation.js';
 
 // Two keys hold every rider: the latest position, and when it was received (epoch ms).
@@ -12,15 +13,16 @@ const KEEP_POSITION_MS = 10 * 60_000;
 
 const onlineSince = () => Date.now() - config.RIDER_OFFLINE_SECONDS * 1000;
 
-/** Saves positions and last-seen times in one atomic step. */
+/** Saves positions and last-seen times in one atomic step, and tells anyone tracking these riders. */
 export async function recordLocations(pings: { riderId: string; location: Location }[]) {
   if (pings.length === 0) return;
   const now = Date.now();
-  const results = await redis
+  const transaction = redis
     .multi()
     .geoadd(GEO_KEY, ...pings.flatMap(({ riderId, location }) => [location.lng, location.lat, riderId]))
-    .zadd(SEEN_KEY, ...pings.flatMap(({ riderId }) => [now, riderId]))
-    .exec();
+    .zadd(SEEN_KEY, ...pings.flatMap(({ riderId }) => [now, riderId]));
+  for (const { riderId } of pings) transaction.publish(riderChannel(riderId), '');
+  const results = await transaction.exec();
   const failure = results?.find(([err]) => err)?.[0];
   if (failure || !results) throw failure ?? new Error('Location write was aborted');
 }

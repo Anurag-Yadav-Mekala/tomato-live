@@ -4,6 +4,8 @@ import { pool } from './db.js';
 import { logger } from './logger.js';
 import { redis } from './redis.js';
 import { onShutdown } from './shutdown.js';
+import { closeSubscriber } from './tracking/events.js';
+import { closeAllStreams } from './tracking/stream.js';
 
 const server = createApp().listen(config.PORT, (err?: Error) => {
   if (err) throw err;
@@ -11,6 +13,9 @@ const server = createApp().listen(config.PORT, (err?: Error) => {
 });
 
 onShutdown(async () => {
-  await new Promise((resolve) => server.close(resolve));
+  const stopped = new Promise((resolve) => server.close(resolve));
+  closeAllStreams();
+  await stopped;
+  closeSubscriber();
   await Promise.all([pool.end(), redis.quit()]);
 });

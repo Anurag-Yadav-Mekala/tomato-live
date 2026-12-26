@@ -133,6 +133,34 @@ They get a 409 `OFFER_EXPIRED` even if the expiry job has not run yet.
 waiting orders that are due. Jobs only say "look at this now", so running one twice does nothing.
 There is at most one running and one waiting job per order.
 
+## Live tracking
+
+`GET /api/orders/:id/track` is a Server-Sent Events stream for the order's customer, restaurant,
+assigned rider and admins:
+
+```
+curl -N -H "Authorization: Bearer <token>" http://localhost:3000/api/orders/<id>/track
+
+data: {"type":"location","order_id":"...","status":"PICKED_UP","rider_location":{"lat":12.97,"lng":77.59},
+       "rider_online":true,"eta_seconds":412,"eta_at":"...","version":8, ...}
+```
+
+- Every message is the complete current state. `type` is `snapshot` first, then `status` or `location`.
+- After a dropped connection, just reconnect. The first message is always the current state.
+- `version` never goes down within a stream. The stream ends after DELIVERED or CANCELLED.
+- Evaluation actors may pass `?token=` instead of the header, for browser `EventSource`. Real users cannot.
+
+**How it works:** after a change is saved, Redis Pub/Sub says only "this order changed" or "this rider
+moved". Each API process has one subscriber connection and loads the current state itself, so an old
+message can never overwrite a newer state. A location ping needs no MySQL query. Every 15 seconds a
+heartbeat re-reads the order, which covers lost messages and notices riders going offline.
+
+**ETA** is an estimate: straight-line distance x 1.3, at 25 km/h.
+
+- Before pickup: rider to restaurant, plus restaurant to customer. After pickup: rider to customer.
+- `eta_seconds` is null, with `eta_unavailable_reason`, while the food is not ready, no rider is
+  assigned, or the rider is offline.
+
 ## Conventions
 
 - Money is integer paise. Times are UTC. Ids are UUID strings.
