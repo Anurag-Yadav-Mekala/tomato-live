@@ -6,6 +6,7 @@ import { pool } from '../db.js';
 import { documentRoute } from '../openapi.js';
 import { orderStatuses } from '../orders/transitions.js';
 import { getPositions } from '../riders/locations.js';
+import { activitySchema, loadActivity, loadStats, statsSchema } from './queries.js';
 import { classifyDelay, delayReasons, loadTimelines } from '../support/delay.js';
 
 const reportSchema = z.object({
@@ -73,4 +74,28 @@ documentRoute({
 });
 adminRouter.get('/delays', requireAuth('admin'), async (_req, res) => {
   res.json(await delayReport());
+});
+
+documentRoute({
+  method: 'get',
+  path: '/api/admin/stats',
+  tag: 'Admin',
+  summary: 'Live numbers for the operations dashboard',
+  auth: true,
+  response: statsSchema,
+});
+adminRouter.get('/stats', requireAuth('admin'), async (_req, res) => {
+  res.json(await loadStats());
+});
+
+documentRoute({
+  method: 'get',
+  path: '/api/admin/offers',
+  tag: 'Admin',
+  summary: 'The latest dispatch offers',
+  auth: true,
+  response: activitySchema,
+});
+adminRouter.get('/offers', requireAuth('admin'), async (_req, res) => {
+  res.json(await loadActivity());
 });

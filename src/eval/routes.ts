@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { documentRoute } from '../openapi.js';
+import { limitByIp } from '../rate-limit.js';
 import { createEvalActors, evalActorsResponse, evalActorsSchema } from './service.js';
 
 /** Only called when EVAL_MODE is on, so the routes and their docs do not exist otherwise. */
@@ -18,7 +19,7 @@ export function evalRouter() {
     status: 201,
     response: evalActorsResponse,
   });
-  router.post('/actors', async (req, res) => {
+  router.post('/actors', limitByIp('eval'), async (req, res) => {
     res.status(201).json(await createEvalActors(evalActorsSchema.parse(req.body)));
   });
 

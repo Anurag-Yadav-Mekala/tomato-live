@@ -3,9 +3,12 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { config } from '../config.js';
 import { pool, withTransaction } from '../db.js';
 import { AppError } from '../errors.js';
+import { distanceMetres } from '../geo.js';
 import { lockOrder } from '../orders/lock.js';
-import { publishOrderChange } from '../tracking/events.js';
+import type { OrderRow } from '../orders/lock.js';
+import { publishOrderChange, publishRiderOrders } from '../tracking/events.js';
 import { enqueueDispatch, enqueueExpiry, enqueueRiderFree } from './queue.js';
+import { BATCH_DISTANCE_M } from './surge.js';
 
 // Every transaction here locks the order, then the rider, then the offer, and checks
 // everything again after locking. The rider counters change only in this file and in
@@ -39,11 +42,12 @@ export async function createOffer(
     );
     if (!riders[0]?.has_room) return 'rider_full';
 
+    const batchId = await joinBatch(conn, order, riderId);
     await conn.query('UPDATE riders SET reserved_slots = reserved_slots + 1 WHERE id = ?', [riderId]);
     await conn.query(
-      `INSERT INTO rider_offers (id, order_id, rider_id, distance_m, expires_at)
-       VALUES (?, ?, ?, ?, NOW(3) + INTERVAL ? SECOND)`,
-      [offerId, orderId, riderId, Math.round(distanceM), config.OFFER_TTL_SECONDS],
+      `INSERT INTO rider_offers (id, order_id, rider_id, distance_m, batch_id, expires_at)
+       VALUES (?, ?, ?, ?, ?, NOW(3) + INTERVAL ? SECOND)`,
+      [offerId, orderId, riderId, Math.round(distanceM), batchId, config.OFFER_TTL_SECONDS],
     );
     await conn.query(
       "UPDATE orders SET dispatch_status = 'OFFERED', next_dispatch_at = NULL, version = version + 1 WHERE id = ?",
@@ -56,6 +60,29 @@ export async function createOffer(
     await publishOrderChange(orderId);
   }
   return result;
+}
+
+/**
+ * Pairs this order with one the rider already has: same restaurant, not collected yet, and a
+ * nearby address. The rider is locked, and offers change only while their rider is locked, so
+ * updating the other offer here is safe.
+ */
+async function joinBatch(conn: PoolConnection, order: OrderRow, riderId: string): Promise<string | null> {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT f.id, o.delivery_lat AS lat, o.delivery_lng AS lng, n.delivery_lat, n.delivery_lng
+     FROM rider_offers f JOIN orders o ON o.id = f.order_id JOIN orders n ON n.id = ?
+     WHERE f.rider_id = ? AND f.status IN ('PENDING', 'ACCEPTED') AND f.batch_id IS NULL
+       AND o.status = 'READY' AND o.restaurant_id = ?
+     ORDER BY f.created_at`,
+    [order.id, riderId, order.restaurant_id],
+  );
+  const partner = rows.find(
+    (r) => distanceMetres({ lat: r.lat, lng: r.lng }, { lat: r.delivery_lat, lng: r.delivery_lng }) <= BATCH_DISTANCE_M,
+  );
+  if (!partner) return null;
+  const batchId = randomUUID();
+  await conn.query('UPDATE rider_offers SET batch_id = ? WHERE id = ?', [batchId, partner.id]);
+  return batchId;
 }
 
 /** The offer's order never changes, so it can be read before taking locks. */
@@ -100,7 +127,7 @@ export async function acceptOffer(riderId: string, offerId: string) {
       [riderId, orderId],
     );
   });
-  await publishOrderChange(orderId);
+  await publishRiderOrders(riderId);
   return { offer_id: offerId, order_id: orderId, status: 'ACCEPTED' as const };
 }
 

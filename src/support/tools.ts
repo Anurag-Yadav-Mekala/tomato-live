@@ -47,7 +47,10 @@ function describeStatus(order: Order, tracking: Tracking): string {
 }
 
 function describeEta(tracking: Tracking): string {
-  if (tracking.eta_seconds !== null) return ` It should arrive in about ${minutes(tracking.eta_seconds)}.`;
+  if (tracking.eta_seconds !== null) {
+    const first = tracking.deliveries_before_yours ? ', after another delivery on the way' : '';
+    return ` It should arrive in about ${minutes(tracking.eta_seconds)}${first}.`;
+  }
   if (tracking.eta_unavailable_reason === 'RIDER_OFFLINE') {
     const since = tracking.rider_last_seen ? ` for ${minutesSince(tracking.rider_last_seen)}` : '';
     return ` We have not heard from the rider${since}, so there is no arrival estimate right now.`;

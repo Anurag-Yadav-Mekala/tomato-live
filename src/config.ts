@@ -42,9 +42,19 @@ const schema = z.object({
   GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
   GROQ_URL: z.url().default('https://api.groq.com/openai/v1/chat/completions'),
   GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+  // Requests per minute. See rate-limit.ts.
+  IP_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(30),
+  SUPPORT_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  EVAL_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(30_000),
+  // How many proxies in front of the API may set X-Forwarded-For. 1 behind Caddy.
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  // During a surge, searches also reach this far.
+  SURGE_RADIUS_M: z.coerce.number().positive().default(15_000),
   // Travel estimates: straight-line distance x road factor, at an average speed.
   ROAD_FACTOR: z.coerce.number().min(1).default(1.3),
   RIDER_SPEED_KMH: z.coerce.number().positive().default(25),
+  // Optional. When set, `migrate` creates demo accounts with this password.
+  DEMO_PASSWORD: z.string().min(12).max(72).optional(),
   // Turns on /api/eval/* and the tokens it issues. Leave it off anywhere that is not being evaluated.
   EVAL_MODE: flag,
 }).refine((env) => env.EVAL_MODE || env.WEBHOOK_SECRET !== PUBLIC_WEBHOOK_SECRET, {

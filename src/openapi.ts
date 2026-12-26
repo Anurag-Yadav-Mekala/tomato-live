@@ -52,6 +52,7 @@ export function documentRoute(doc: RouteDoc) {
     errors[401] = 'Missing or invalid token';
     errors[403] = 'Not allowed for this user';
   }
+  if (doc.path.startsWith('/api/') && (doc.auth || doc.body)) errors[429] = 'Too many requests';
   Object.assign(errors, doc.errors);
   registry.registerPath({
     method: doc.method,

@@ -2,6 +2,7 @@ import { Redis } from 'ioredis';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 import { redis } from '../redis.js';
+import { loadCarriedOrders } from './route.js';
 
 // Messages carry no data, only "this changed". Readers load the current state themselves,
 // so a late, repeated or lost message can never show something old as new.
@@ -16,6 +17,11 @@ export async function publishOrderChange(orderId: string) {
   } catch (err) {
     logger.error({ err, order_id: orderId }, 'could not publish order change');
   }
+}
+
+/** A rider's orders share one route, so a change to one can move the ETA of the others. */
+export async function publishRiderOrders(riderId: string) {
+  for (const { id } of await loadCarriedOrders(riderId)) await publishOrderChange(id);
 }
 
 // One Redis connection per process receives everything and passes it on to local listeners.

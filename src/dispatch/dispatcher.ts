@@ -4,14 +4,18 @@ import { pool } from '../db.js';
 import { logger } from '../logger.js';
 import { findNearbyRiders, getPositions } from '../riders/locations.js';
 import type { NearbyRider } from '../riders/locations.js';
+import type { Location } from '../validation.js';
 import { createOffer, expireOffer } from './offers.js';
 import { enqueueDispatch } from './queue.js';
+import { findCompanion, findSurge, waitingOrdersNear } from './surge.js';
 
 /** A rider who declined or missed an order can get it again after this long. */
 const REOFFER_AFTER_MS = 30_000;
 /** Searches at the normal pace before an order that finds nobody is tried less often. */
 const FAST_RETRIES = 60;
 const SLOW_RETRY_SECONDS = 30;
+/** In a surge, at most this many older orders are handled before the requested one. */
+const SURGE_FIRST = 5;
 
 /** Keeps riders with a free slot, in the same order. The slot is checked again under lock. */
 async function withFreeSlot(riders: NearbyRider[]): Promise<NearbyRider[]> {
@@ -34,18 +38,46 @@ async function offerToFirst(orderId: string, riders: NearbyRider[]): Promise<'do
 }
 
 /**
- * Offers a READY order to the nearest online rider with a free slot, widening the radius
- * until one is found. Riders who already declined or missed it are used only when nobody
- * else is left. Safe to run many times at once for the same order.
+ * Dispatches an order, plus others that should go before or with it. Each order always goes to
+ * its own nearest free rider: surge and batching only change which order is handled first.
+ *
+ * - Surge: when more orders wait than nearby riders have room for, the oldest go first.
+ * - Batching: once this order has an offer, a waiting order that fits the same trip goes next.
+ *   Both leave from the same restaurant, so the same rider is normally nearest for both.
  */
 export async function dispatchOrder(orderId: string): Promise<void> {
-  const [orders] = await pool.query<RowDataPacket[]>(
+  const pickup = await loadPickup(orderId);
+  if (!pickup) return;
+  const surge = await findSurge(pickup);
+  const radii = surge ? [...config.DISPATCH_RADII_M, config.SURGE_RADIUS_M] : config.DISPATCH_RADII_M;
+  for (const id of surge?.slice(0, SURGE_FIRST) ?? []) {
+    if (id === orderId) break; // nobody else has waited longer
+    await offerOrder(id, radii);
+  }
+  if (await offerOrder(orderId, radii)) {
+    const companion = await findCompanion(orderId);
+    if (companion) await offerOrder(companion, radii);
+  }
+}
+
+async function loadPickup(orderId: string): Promise<Location | null> {
+  const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT r.lat, r.lng FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
      WHERE o.id = ? AND o.status = 'READY' AND o.dispatch_status = 'SEARCHING'`,
     [orderId],
   );
-  const pickup = orders[0];
-  if (!pickup) return;
+  return rows[0] ? { lat: rows[0].lat, lng: rows[0].lng } : null;
+}
+
+/**
+ * Offers a READY order to the nearest online rider with a free slot, widening the radius
+ * until one is found. Riders who already declined or missed it are used only when nobody
+ * else is left. Safe to run many times at once for the same order.
+ * Returns whether the order now has an offer.
+ */
+async function offerOrder(orderId: string, radii: number[]): Promise<boolean> {
+  const pickup = await loadPickup(orderId);
+  if (!pickup) return false;
 
   const [offers] = await pool.query<RowDataPacket[]>(
     'SELECT rider_id, MAX(responded_at) AS last FROM rider_offers WHERE order_id = ? GROUP BY rider_id',
@@ -54,16 +86,16 @@ export async function dispatchOrder(orderId: string): Promise<void> {
   const tried = new Map(offers.map((o) => [o.rider_id as string, o.last as Date]));
 
   let nearby: NearbyRider[] = [];
-  for (const radius of config.DISPATCH_RADII_M) {
-    nearby = await findNearbyRiders({ lat: pickup.lat, lng: pickup.lng }, radius);
+  for (const radius of radii) {
+    nearby = await findNearbyRiders(pickup, radius);
     const fresh = nearby.filter((r) => !tried.has(r.riderId));
-    if ((await offerToFirst(orderId, fresh)) === 'done') return;
+    if ((await offerToFirst(orderId, fresh)) === 'done') return true;
   }
   const again = nearby.filter((r) => {
     const last = tried.get(r.riderId);
     return last && Date.now() - last.getTime() >= REOFFER_AFTER_MS;
   });
-  if ((await offerToFirst(orderId, again)) === 'done') return;
+  if ((await offerToFirst(orderId, again)) === 'done') return true;
 
   // Nobody is free. The recovery loop tries again at next_dispatch_at.
   await pool.query(
@@ -72,23 +104,15 @@ export async function dispatchOrder(orderId: string): Promise<void> {
      WHERE id = ? AND status = 'READY' AND dispatch_status = 'SEARCHING'`,
     [FAST_RETRIES, config.DISPATCH_RETRY_SECONDS, SLOW_RETRY_SECONDS, orderId],
   );
+  return false;
 }
 
 /** Tries the longest-waiting orders around a rider who has a free slot again. */
 export async function dispatchNearRider(riderId: string): Promise<void> {
   const position = (await getPositions([riderId])).get(riderId);
   if (!position?.online) return;
-  const { lat, lng } = position.location;
-  const dLat = Math.max(...config.DISPATCH_RADII_M) / 111_195;
-  const dLng = dLat / Math.cos((lat * Math.PI) / 180);
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT o.id FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
-     WHERE o.status = 'READY' AND o.dispatch_status = 'SEARCHING'
-       AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ?
-     ORDER BY o.ready_at LIMIT 10`,
-    [lat - dLat, lat + dLat, lng - dLng, lng + dLng],
-  );
-  if (rows.length > 0) await enqueueDispatch(rows.map((r) => r.id));
+  const waiting = await waitingOrdersNear(position.location, Math.max(...config.DISPATCH_RADII_M), 10);
+  if (waiting.length > 0) await enqueueDispatch(waiting);
 }
 
 /**

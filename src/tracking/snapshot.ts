@@ -9,6 +9,8 @@ import { getPositions } from '../riders/locations.js';
 import { locationSchema } from '../validation.js';
 import type { Location } from '../validation.js';
 import { estimateEta, etaReasons } from './eta.js';
+import { loadCarriedOrders } from './route.js';
+import type { CarriedOrder } from './route.js';
 
 export const trackingSchema = registry.register(
   'Tracking',
@@ -24,6 +26,7 @@ export const trackingSchema = registry.register(
     eta_seconds: z.number().int().nullable().meta({ description: 'An estimate from distance and average speed' }),
     eta_at: z.iso.datetime().nullable(),
     eta_unavailable_reason: z.enum(etaReasons).nullable(),
+    deliveries_before_yours: z.number().int().nullable().meta({ description: 'Stops the rider makes first' }),
     promised_at: z.iso.datetime(),
     updated_at: z.iso.datetime().meta({ description: 'When this message was made' }),
   }),
@@ -41,6 +44,8 @@ export type TrackedOrder = {
   promised_at: Date;
   pickup: Location;
   delivery: Location;
+  /** Other orders the same rider is carrying. */
+  others: CarriedOrder[];
 };
 
 export async function loadTrackedOrder(id: string): Promise<TrackedOrder> {
@@ -52,8 +57,11 @@ export async function loadTrackedOrder(id: string): Promise<TrackedOrder> {
   );
   if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'Order not found');
   const { lat, lng, delivery_lat, delivery_lng, ...order } = rows[0];
+  const active = order.status === 'READY' || order.status === 'PICKED_UP';
+  const carried = order.rider_id && active ? await loadCarriedOrders(order.rider_id) : [];
   return {
-    ...(order as Omit<TrackedOrder, 'pickup' | 'delivery'>),
+    ...(order as Omit<TrackedOrder, 'pickup' | 'delivery' | 'others'>),
+    others: carried.filter((o) => o.id !== id),
     pickup: { lat, lng },
     delivery: { lat: delivery_lat, lng: delivery_lng },
   };
@@ -66,6 +74,8 @@ export async function buildTracking(order: TrackedOrder): Promise<Tracking> {
   const riderId = order.rider_id;
   const position = riderId && !finished ? (await getPositions([riderId])).get(riderId) : undefined;
   const eta = estimateEta({
+    id: order.id,
+    others: order.others,
     status: order.status,
     pickup: order.pickup,
     delivery: order.delivery,
@@ -84,6 +94,7 @@ export async function buildTracking(order: TrackedOrder): Promise<Tracking> {
     eta_seconds: eta.seconds,
     eta_at: eta.seconds === null ? null : new Date(now + eta.seconds * 1000).toISOString(),
     eta_unavailable_reason: eta.reason,
+    deliveries_before_yours: eta.deliveriesBefore,
     promised_at: order.promised_at.toISOString(),
     updated_at: new Date(now).toISOString(),
   };

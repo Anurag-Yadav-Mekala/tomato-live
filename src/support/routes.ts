@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { currentUser, requireAuth } from '../auth/tokens.js';
 import { documentRoute } from '../openapi.js';
+import { limitSupport } from '../rate-limit.js';
 import { answerSchema, askSchema, askSupport } from './service.js';
 
 export const supportRouter = Router();
@@ -18,6 +19,6 @@ documentRoute({
   response: answerSchema,
   errors: { 404: 'Order not found' },
 });
-supportRouter.post('/ask', requireAuth('customer', 'admin'), async (req, res) => {
+supportRouter.post('/ask', requireAuth('customer', 'admin'), limitSupport, async (req, res) => {
   res.json(await askSupport(currentUser(res), askSchema.parse(req.body)));
 });

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { documentRoute } from '../openapi.js';
+import { limitByIp } from '../rate-limit.js';
 import { loginSchema, registerSchema, sessionSchema, userSchema } from './schemas.js';
 import { getUser, login, register } from './service.js';
 import { currentUser, requireAuth } from './tokens.js';
@@ -16,7 +17,7 @@ documentRoute({
   response: sessionSchema,
   errors: { 409: 'The email is already used' },
 });
-authRouter.post('/register', async (req, res) => {
+authRouter.post('/register', limitByIp('auth'), async (req, res) => {
   res.status(201).json(await register(registerSchema.parse(req.body)));
 });
 
@@ -29,7 +30,7 @@ documentRoute({
   response: sessionSchema,
   errors: { 401: 'The email or password is wrong' },
 });
-authRouter.post('/login', async (req, res) => {
+authRouter.post('/login', limitByIp('auth'), async (req, res) => {
   const { email, password } = loginSchema.parse(req.body);
   res.json(await login(email, password));
 });

@@ -42,6 +42,8 @@ export async function findNearbyRiders(centre: Location, radiusM: number): Promi
     .map(([riderId, distance]) => ({ riderId, distanceM: Number(distance) }));
 }
 
+export const countOnlineRiders = () => redis.zcount(SEEN_KEY, `(${onlineSince()}`, '+inf');
+
 export type RiderPosition = { location: Location; lastSeen: Date; online: boolean };
 
 /** Latest known positions. Riders without one are missing from the result. */

@@ -37,9 +37,13 @@ export async function migrate(): Promise<string[]> {
 
 if (import.meta.main) {
   const { pool } = await import('./db.js');
+  const { redis } = await import('./redis.js');
   const { seedAdmin } = await import('./auth/service.js');
+  const { seedDemo } = await import('./demo.js');
   const applied = await migrate();
   await seedAdmin();
+  await seedDemo();
   logger.info({ applied }, 'migrations complete');
-  await pool.end();
+  // The seeds load modules that open Redis, which would keep this process running.
+  await Promise.all([pool.end(), redis.quit()]);
 }

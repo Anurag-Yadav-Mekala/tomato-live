@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { AppError } from '../errors.js';
+import { limitUser } from '../rate-limit.js';
 
 export const roles = ['customer', 'restaurant', 'rider', 'admin'] as const;
 export type Role = (typeof roles)[number];
@@ -37,12 +38,13 @@ export function verifyToken(token: string): AuthUser {
 
 /** Requires a valid token and, when roles are given, one of those roles. */
 export function requireAuth(...allowed: Role[]): RequestHandler {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const [scheme, token] = (req.headers.authorization ?? '').split(' ');
     if (scheme?.toLowerCase() !== 'bearer' || !token) {
       throw new AppError(401, 'UNAUTHORIZED', 'Send an Authorization: Bearer <token> header');
     }
     const user = verifyToken(token);
+    await limitUser(res, user);
     if (allowed.length > 0 && !allowed.includes(user.role)) {
       throw new AppError(403, 'FORBIDDEN', `This action needs the role: ${allowed.join(' or ')}`);
     }

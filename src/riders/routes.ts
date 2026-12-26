@@ -6,7 +6,8 @@ import { acceptOffer, listOffers, rejectOffer } from '../dispatch/offers.js';
 import { AppError } from '../errors.js';
 import { documentRoute } from '../openapi.js';
 import { idSchema, locationSchema, parseId } from '../validation.js';
-import { recordLocations } from './locations.js';
+import { loadCarriedOrders, planRoute } from '../tracking/route.js';
+import { getPositions, recordLocations } from './locations.js';
 import { getRider, listRiders, riderSchema } from './service.js';
 
 export const riderRouter = Router();
@@ -111,4 +112,27 @@ documentRoute({
 riderRouter.post('/:id/offers/:offerId/reject', requireAuth('rider'), async (req, res) => {
   const riderId = ownRiderId(req.params.id, res);
   res.json(await rejectOffer(riderId, parseId(req.params.offerId, 'Offer')));
+});
+
+const stopSchema = z.object({
+  type: z.enum(['pickup', 'delivery']),
+  order_id: idSchema,
+  location: locationSchema,
+  seconds: z.number().int().meta({ description: 'Estimated travel time from now' }),
+});
+documentRoute({
+  method: 'get',
+  path: '/api/riders/{id}/route',
+  tag: 'Dispatch',
+  summary: 'Your next stops in the best order, for all orders you carry',
+  auth: true,
+  params,
+  response: z.object({ stops: z.array(stopSchema) }),
+});
+riderRouter.get('/:id/route', requireAuth('rider'), async (req, res) => {
+  const id = ownRiderId(req.params.id, res);
+  const orders = await loadCarriedOrders(id);
+  // Without a known position, plan from the first stop.
+  const start = (await getPositions([id])).get(id)?.location ?? orders[0]?.pickup;
+  res.json({ stops: start ? planRoute(start, orders) : [] });
 });

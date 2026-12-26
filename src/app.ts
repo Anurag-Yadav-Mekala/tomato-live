@@ -18,6 +18,7 @@ import { trackingRouter } from './tracking/routes.js';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', config.TRUST_PROXY);
 
   app.use((_req, res, next) => {
     res.locals.requestId = randomUUID();
