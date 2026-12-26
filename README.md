@@ -1,9 +1,42 @@
 # Tomato Live
 
 Food delivery backend: orders, payments, rider dispatch and live tracking.
+Built with Node.js, Express, TypeScript, MySQL 8, Redis and BullMQ.
 
-One codebase runs as two processes, an Express API and a background worker.
-MySQL holds all transactional data. Redis holds rider locations, queues and live notifications.
+- [Run](#run) · [Develop and test](#develop-and-test) · [Simulator](#simulator) · [Deploy](deploy/README.md)
+- [Auth](#auth-and-roles) · [Orders](#orders) · [Payments](#payments) · [Rider locations](#rider-locations) ·
+  [Dispatch](#dispatch) · [Live tracking](#live-tracking) · [Support](#support-and-delay-reasons)
+- [Known limits](#known-limits)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  C[Customer] & R[Restaurant] & D[Rider] --> API[Express API]
+  API <--> DB[(MySQL)]
+  API -->|locations, jobs, changes| RD[(Redis)]
+  RD -->|jobs| W[Dispatch worker]
+  W <--> DB
+  W -->|nearest riders, changes| RD
+  RD -->|changes| API
+  API -->|live tracking| C
+```
+
+One codebase runs as two processes: the API and a background worker.
+
+- **MySQL** is the source of truth for orders, payments, offers and rider capacity.
+- **Redis** holds rider positions, the job queue and change notifications. If it loses everything,
+  riders reappear with their next ping and the worker finds waiting orders again from MySQL.
+
+| Folder in `src/` | What it does |
+| --- | --- |
+| `auth`, `restaurants`, `eval` | Accounts and tokens, menus, evaluation actors |
+| `orders` | Creation, state machine, cancellation |
+| `payments` | Signed webhook and mock provider |
+| `riders` | Location store and rider endpoints |
+| `dispatch` | Offers, nearest-rider search, queue, worker, recovery |
+| `tracking` | Change notifications, ETA and the live stream |
+| `support`, `admin` | Support answers, delay reasons, delay report |
 
 ## Run
 
@@ -29,6 +62,30 @@ npm run dev:worker   # worker with reload
 npm run typecheck
 npm test             # uses the real MySQL and Redis, in the tomato_test database
 ```
+
+## Simulator
+
+Uses only the public API: customers order and pay, restaurants cook, and riders move, answer
+offers and deliver. The server needs `EVAL_MODE=true`.
+
+```
+npm run simulate                                  # 200 orders, 100 riders
+npm run simulate -- --orders 300 --spread 40      # 300 orders within 40 seconds
+npm run simulate -- --url https://example.com     # a deployed server
+```
+
+It exits with an error if an order is assigned twice, a rider goes over capacity, or an order is
+not delivered. Result of the 300-order run on a laptop, through HTTPS:
+
+| Measure | Result |
+| --- | --- |
+| Delivered | 300 of 300 in 84 seconds |
+| Double assignments, over capacity, server errors | 0, 0, 0 |
+| Ready until the rider sees the offer | 628 ms typical, 1056 ms at worst (riders check once a second) |
+| Offers declined and moved to another rider | 36 |
+
+100 riders with capacity 2 can hold 200 orders at once, so 300 orders only finish because
+deliveries free up slots.
 
 ## Auth and roles
 
@@ -192,3 +249,13 @@ Admins see every late order of the last 24 hours at `GET /api/admin/delays`.
 - Money is integer paise. Times are UTC. Ids are UUID strings.
 - Every error is `{"error": {"code", "message", "details"?, "request_id"}}`.
 - To change the schema, add a new numbered file to `migrations/`. Never edit an applied one.
+
+## Known limits
+
+- The ETA uses straight-line distance and an average speed, not roads or traffic.
+- Payments and refunds are simulated. No provider is contacted.
+- If an assigned rider goes offline, the order stays with them and tracking shows it. An admin or the
+  restaurant can cancel before pickup, but there is no automatic reassignment.
+- One Redis and one MySQL serve everything. That is enough for one city, but neither has a standby.
+- Login tokens last 24 hours and cannot be revoked early.
+- Groq's free limits are low (about 100 requests a day), after which support uses keyword rules.
