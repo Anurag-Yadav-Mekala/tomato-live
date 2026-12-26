@@ -11,7 +11,9 @@ export function evalRouter() {
     path: '/api/eval/actors',
     tag: 'Evaluation',
     summary: 'Create test riders, restaurants and customers with tokens',
-    description: 'Restaurants get a sample menu and customers a delivery address close to `near`.',
+    description: 
+      'Restaurants get a sample menu and customers a delivery address close to `near`. ' +
+      'Riders start online close to `near` and go offline after 60 seconds without a location ping.',
     body: evalActorsSchema,
     status: 201,
     response: evalActorsResponse,

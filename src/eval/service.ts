@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { signToken } from '../auth/tokens.js';
 import type { Role } from '../auth/tokens.js';
 import { withTransaction } from '../db.js';
-import { locationSchema } from '../validation.js';
+import { recordLocations } from '../riders/locations.js';
+import { MAX_LATITUDE, locationSchema } from '../validation.js';
 import type { Location } from '../validation.js';
 
 const count = (max: number) => z.number().int().min(0).max(max).default(0);
@@ -23,6 +24,7 @@ export const evalActorsResponse = z.object({
   customers: z.array(actor),
 });
 
+const RIDER_SPREAD_M = 1500;
 const RESTAURANT_SPREAD_M = 1000;
 const CUSTOMER_SPREAD_M = 3000;
 const MENU = [
@@ -36,12 +38,12 @@ export function pointNear(centre: Location, radiusM: number): Location {
   const distance = radiusM * Math.sqrt(Math.random());
   const angle = Math.random() * 2 * Math.PI;
   const metresPerDegree = 111_320;
-  // Longitude degrees shrink towards the poles; the floor avoids dividing by zero there.
-  const lngScale = Math.max(Math.cos((centre.lat * Math.PI) / 180), 0.01);
+  // Degrees of longitude shrink towards the poles.
+  const lngScale = Math.cos((centre.lat * Math.PI) / 180);
   const lat = centre.lat + (distance * Math.sin(angle)) / metresPerDegree;
   const lng = centre.lng + (distance * Math.cos(angle)) / (metresPerDegree * lngScale);
   return {
-    lat: Number(Math.min(90, Math.max(-90, lat)).toFixed(6)),
+    lat: Number(Math.min(MAX_LATITUDE, Math.max(-MAX_LATITUDE, lat)).toFixed(6)),
     lng: Number((((lng + 540) % 360) - 180).toFixed(6)),
   };
 }
@@ -86,6 +88,9 @@ export async function createEvalActors(input: z.infer<typeof evalActorsSchema>) 
       }),
     );
   });
+
+  // Riders start online. Like any rider, they go offline unless they keep sending pings.
+  await recordLocations(riders.map((id) => ({ riderId: id, location: pointNear(input.near, RIDER_SPREAD_M) })));
 
   const issue = (role: Role) => (id: string) => ({ id, token: signToken({ id, role, isEval: true }) });
   return {

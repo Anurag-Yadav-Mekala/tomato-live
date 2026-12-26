@@ -25,6 +25,8 @@ const schema = z.object({
   WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().positive().default(300),
   // Where the mock payment provider sends its events. Defaults to this API.
   WEBHOOK_URL: z.url().optional(),
+  // A rider silent for this long is offline and gets no offers.
+  RIDER_OFFLINE_SECONDS: z.coerce.number().int().positive().default(60),
   // Travel estimates: straight-line distance x road factor, at an average speed.
   ROAD_FACTOR: z.coerce.number().min(1).default(1.3),
   RIDER_SPEED_KMH: z.coerce.number().positive().default(25),

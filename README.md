@@ -95,6 +95,18 @@ All payments are simulated. The provider sends `POST /api/payments/webhook` with
 `POST /api/payments/orders/:id/pay` lets a customer pay their own order through the mock
 provider, which signs an event and sends it to the webhook over HTTP.
 
+## Rider locations
+
+Riders send `POST /api/riders/:id/location` with `{"lat": 12.97, "lng": 77.59}` every 5 seconds.
+
+- Each ping is one atomic Redis write to two keys: `riders:geo` (latest position, for `GEOSEARCH`)
+  and `riders:seen` (a sorted set of last ping times).
+- Pings never touch MySQL, and each rider keeps one entry in each key. Memory depends on the number
+  of riders, not the number of pings.
+- A rider whose last ping is 60 seconds old is offline and left out of nearest-rider searches.
+- The last known position stays for 10 minutes so tracking can show it as stale. Then the worker removes it.
+- To scale past one Redis, split both keys by city, since a dispatch search never crosses cities.
+
 ## Conventions
 
 - Money is integer paise. Times are UTC. Ids are UUID strings.
