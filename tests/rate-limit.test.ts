@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { signToken } from '../src/auth/tokens.js';
 import { config } from '../src/config.js';
 import { redis } from '../src/redis.js';
 import { app, closeAll, createActors, get, post } from './helpers.js';
 
-afterEach(() => vi.useRealTimers());
 afterAll(closeAll);
 
 const customer = () => signToken({ id: randomUUID(), role: 'customer', isEval: false });
@@ -36,15 +35,28 @@ describe('rate limits', () => {
     await post(`/api/riders/${rider.id}/location`, rider.token, { lat: 1, lng: 1 }).expect(200);
   });
 
-  it('limits login attempts by address', async () => {
+  it('limits login attempts per account, not per network', async () => {
     const limit = config.IP_REQUESTS_PER_MINUTE;
-    const attempt = () => request(app).post('/api/auth/login').send({ email: 'a@example.test', password: 'x' });
-    const { headers } = await attempt().expect(401);
-    config.IP_REQUESTS_PER_MINUTE = Number(headers['ratelimit-limit']) - Number(headers['ratelimit-remaining']) + 1;
+    config.IP_REQUESTS_PER_MINUTE = 3;
+    const attempt = (email: string) => request(app).post('/api/auth/login').send({ email, password: 'x' });
     try {
+      const email = `${randomUUID()}@example.test`;
       const statuses = [];
-      for (let i = 0; i < 4; i++) statuses.push((await attempt()).status);
-      expect(statuses.at(-1)).toBe(429);
+      // Up to 7 attempts, in case the minute changes on the way.
+      for (let i = 0; i < 7; i++) statuses.push((await attempt(email)).status);
+      expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
+      expect(statuses).toContain(429);
+      await attempt(`${randomUUID()}@example.test`).expect(401);
+    } finally {
+      config.IP_REQUESTS_PER_MINUTE = limit;
+    }
+  });
+
+  it('lets an evaluator create actors one by one', async () => {
+    const limit = config.IP_REQUESTS_PER_MINUTE;
+    config.IP_REQUESTS_PER_MINUTE = 1;
+    try {
+      for (let i = 0; i < 5; i++) await createActors({ riders: 1 });
     } finally {
       config.IP_REQUESTS_PER_MINUTE = limit;
     }

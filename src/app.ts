@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminRouter } from './admin/routes.js';
@@ -45,6 +46,9 @@ export function createApp() {
     res.json(document);
   });
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(document));
+
+  // The web app, when it has been built. The API works the same without it.
+  app.use(express.static(fileURLToPath(new URL('../web/dist', import.meta.url))));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

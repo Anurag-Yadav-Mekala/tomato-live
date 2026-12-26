@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Request, RequestHandler, Response } from 'express';
 import type { AuthUser, Role } from './auth/tokens.js';
 import { config } from './config.js';
@@ -37,13 +38,25 @@ export function limitUser(res: Response, user: AuthUser) {
   return consume(res, `user:${user.id}`, user.isEval ? config.EVAL_REQUESTS_PER_MINUTE : perMinute[user.role]);
 }
 
-/** For routes without a token: login, registration and evaluation actors. */
+/**
+ * For creating accounts, by address. An evaluator may create hundreds of actors one by one
+ * from a single address, so evaluation mode uses the high ceiling.
+ */
 export function limitByIp(name: string): RequestHandler {
   return async (req: Request, res, next) => {
-    await consume(res, `ip:${name}:${req.ip}`, config.IP_REQUESTS_PER_MINUTE);
+    const limit = config.EVAL_MODE ? config.EVAL_REQUESTS_PER_MINUTE : config.IP_REQUESTS_PER_MINUTE;
+    await consume(res, `ip:${name}:${req.ip}`, limit);
     next();
   };
 }
+
+/** Counts login attempts per account and address: slows password guessing, not many users on one network. */
+export const limitLogin: RequestHandler = async (req, res, next) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const account = createHash('sha256').update(email).digest('hex').slice(0, 24);
+  await consume(res, `login:${req.ip}:${account}`, config.IP_REQUESTS_PER_MINUTE);
+  next();
+};
 
 /** Support questions use a small shared Groq quota, so they are limited for everyone. */
 export const limitSupport: RequestHandler = async (_req, res, next) => {

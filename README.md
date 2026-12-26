@@ -5,7 +5,7 @@ Built with Node.js, Express, TypeScript, MySQL 8, Redis and BullMQ.
 
 - [Run](#run) · [Develop and test](#develop-and-test) · [Simulator](#simulator) · [Deploy](deploy/README.md)
 - [Auth](#auth-and-roles) · [Orders](#orders) · [Payments](#payments) · [Rider locations](#rider-locations) ·
-  [Dispatch](#dispatch) · [Live tracking](#live-tracking) · [Support](#support-and-delay-reasons)
+  [Dispatch](#dispatch) · [Rate limits](#rate-limits) · [Web app](#web-app) · [Live tracking](#live-tracking) · [Support](#support-and-delay-reasons)
 - [Known limits](#known-limits)
 
 ## Architecture
@@ -36,7 +36,7 @@ One codebase runs as two processes: the API and a background worker.
 | `riders` | Location store and rider endpoints |
 | `dispatch` | Offers, nearest-rider search, queue, worker, recovery |
 | `tracking` | Change notifications, ETA and the live stream |
-| `support`, `admin` | Support answers, delay reasons, delay report |
+| `support`, `admin` | Support answers, delay reasons, dashboard numbers |
 
 ## Run
 
@@ -45,7 +45,8 @@ Needs Docker.
 1. Copy `.env.example` to `.env` and set the passwords, `JWT_SECRET` and `WEBHOOK_SECRET`.
    Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` too if you want an admin account.
 2. Run `docker compose up -d --build --wait`. Migrations run automatically.
-3. Open http://localhost:3000/docs for the API and http://localhost:3000/health for status.
+3. Open http://localhost:3000 for the web app, http://localhost:3000/docs for the API and
+   http://localhost:3000/health for status.
 
 MySQL is on port 3307 and Redis on 6380, reachable from this machine only.
 
@@ -59,9 +60,29 @@ docker compose up -d --wait mysql redis
 npm run migrate
 npm run dev          # API with reload (stop the api container first)
 npm run dev:worker   # worker with reload
+npm --prefix web install && npm --prefix web run dev   # web app with reload, on port 5173
 npm run typecheck
 npm test             # uses the real MySQL and Redis, in the tomato_test database
 ```
+
+## Web app
+
+A small React app in `web/`, served by the API. Each role gets its own screen after signing in:
+
+| Role | What they can do |
+| --- | --- |
+| Customer | Order, pay (simulated), follow the rider on a map with live ETA, cancel, ask support |
+| Restaurant | Accept or reject orders, mark food ready, edit the menu |
+| Rider | Go online, answer offers, follow the route, mark pickup and delivery |
+| Admin | Live numbers, orders, riders, dispatch offers and delay reasons |
+
+To try it quickly, set `DEMO_PASSWORD` in `.env` before starting. That creates `customer@demo.test`,
+`restaurant1@demo.test`, `restaurant2@demo.test`, `rider1@demo.test` and `rider2@demo.test`.
+Each browser tab has its own sign-in, so one window can show every role. A rider's **demo mode**
+rides to the next stop by itself.
+
+Tracking uses `fetch` to read the event stream, because the browser's `EventSource` cannot send
+the login token in a header.
 
 ## Simulator
 
@@ -75,14 +96,14 @@ npm run simulate -- --url https://example.com     # a deployed server
 ```
 
 It exits with an error if an order is assigned twice, a rider goes over capacity, or an order is
-not delivered. Result of the 300-order run on a laptop, through HTTPS:
+not delivered. Result of the 300-order run on a laptop, with batching and surge on:
 
 | Measure | Result |
 | --- | --- |
-| Delivered | 300 of 300 in 84 seconds |
+| Delivered | 300 of 300 in 79 seconds |
 | Double assignments, over capacity, server errors | 0, 0, 0 |
-| Ready until the rider sees the offer | 628 ms typical, 1056 ms at worst (riders check once a second) |
-| Offers declined and moved to another rider | 36 |
+| Ready until the rider sees the offer | 688 ms typical, 1545 ms at worst (riders check once a second) |
+| Offers declined and moved to another rider | 32 |
 
 100 riders with capacity 2 can hold 200 orders at once, so 300 orders only finish because
 deliveries free up slots.
@@ -190,6 +211,38 @@ They get a 409 `OFFER_EXPIRED` even if the expiry job has not run yet.
 waiting orders that are due. Jobs only say "look at this now", so running one twice does nothing.
 There is at most one running and one waiting job per order.
 
+### Batching
+
+Two orders share a trip when they come from the same restaurant and their addresses are within 2 km.
+When an order gets an offer, a waiting order that fits is dispatched straight after it. It goes to
+**its own nearest free rider**, which is normally the same one. If that rider is full, or somebody
+else is nearer, it goes to them instead and the orders are not batched. Both offers then carry the same
+`batch_id`, and the rider still answers each one.
+
+The rider's stops are planned nearest first, with food always collected before it is delivered
+(`GET /api/riders/{id}/route`). Each customer's ETA follows that route, so it includes earlier drops.
+
+### Surge
+
+A surge is when at least 3 orders wait within 3 km and there are more of them than free rider slots.
+During one, the longest-waiting orders are handled first and the search may reach 15 km. Surge only changes
+which order goes first and how far to look. Every order is still offered to its nearest free rider.
+
+## Rate limits
+
+Counted per minute in Redis. Over the limit gives 429 `RATE_LIMITED` with a `Retry-After` header.
+
+| Who | Requests a minute |
+| --- | --- |
+| Customer, rider | 240, 600 |
+| Restaurant, admin | 1200 |
+| Evaluation actor | 30,000 |
+| Support questions, per account | 10 |
+| Login, per account and address | 30 |
+| Creating accounts, per address | 30, or 30,000 in evaluation mode |
+
+If Redis is down, requests are allowed. The payment webhook is not limited, because it is signed.
+
 ## Live tracking
 
 `GET /api/orders/:id/track` is a Server-Sent Events stream for the order's customer, restaurant,
@@ -258,4 +311,6 @@ Admins see every late order of the last 24 hours at `GET /api/admin/delays`.
   restaurant can cancel before pickup, but there is no automatic reassignment.
 - One Redis and one MySQL serve everything. That is enough for one city, but neither has a standby.
 - Login tokens last 24 hours and cannot be revoked early.
+- Batches hold two orders at most.
+- The map uses OpenStreetMap's public tiles, which are for light use only.
 - Groq's free limits are low (about 100 requests a day), after which support uses keyword rules.
