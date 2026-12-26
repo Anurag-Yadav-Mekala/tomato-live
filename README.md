@@ -81,6 +81,9 @@ To try it quickly, set `DEMO_PASSWORD` in `.env` before starting. That creates `
 Each browser tab has its own sign-in, so one window can show every role. A rider's **demo mode**
 rides to the next stop by itself.
 
+After a simulator run, wait a minute before a demo. The simulated riders work in the same area and count
+as online for 60 seconds after their last ping, so they may be offered your order first.
+
 Tracking uses `fetch` to read the event stream, because the browser's `EventSource` cannot send
 the login token in a header.
 
