@@ -18,6 +18,9 @@ const schema = z.object({
   // Optional. When both are set, `migrate` creates this admin if it does not exist.
   ADMIN_EMAIL: z.email().optional(),
   ADMIN_PASSWORD: z.string().min(12).max(72).optional(),
+  // Travel estimates: straight-line distance x road factor, at an average speed.
+  ROAD_FACTOR: z.coerce.number().min(1).default(1.3),
+  RIDER_SPEED_KMH: z.coerce.number().positive().default(25),
   // Turns on /api/eval/* and the tokens it issues. Leave it off anywhere that is not being evaluated.
   EVAL_MODE: flag,
 });

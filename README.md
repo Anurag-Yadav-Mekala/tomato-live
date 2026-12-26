@@ -40,6 +40,38 @@ With `EVAL_MODE=true`, `POST /api/eval/actors` creates test actors and returns t
 These accounts have no email or password, so they cannot log in, and they can never be admins.
 Their tokens stop working when `EVAL_MODE` is off.
 
+## Orders
+
+`POST /api/orders` needs a customer token and an `Idempotency-Key` header:
+
+```json
+{
+  "restaurant_id": "<uuid>",
+  "items": [{ "menu_item_id": "<uuid>", "quantity": 2 }],
+  "delivery": { "address": "12 Lake Road", "location": { "lat": 12.97, "lng": 77.59 } }
+}
+```
+
+- Item ids come from `GET /api/restaurants/:id/menu`. The server calculates `total`.
+- `delivery` is optional when the customer has a saved address. Evaluation customers always have one.
+- Evaluation customers may also leave out `items` to order one of the first menu item.
+- The same key and body returns the original order with `Idempotent-Replayed: true`. The same key with a different body is a 409.
+
+`POST /api/orders/:id/status` takes `{"status": "...", "reason": "optional"}`:
+
+| From | To | Who |
+| --- | --- | --- |
+| PLACED | ACCEPTED | restaurant, once paid |
+| ACCEPTED | READY | restaurant |
+| READY | PICKED_UP | assigned rider |
+| PICKED_UP | DELIVERED | assigned rider |
+| PLACED, ACCEPTED | CANCELLED | customer, restaurant |
+| READY | CANCELLED | restaurant |
+
+An admin may do any of these. Anything else is a 409 `ILLEGAL_TRANSITION`.
+Every change locks the order row first, then the rider, then the offer. Cancelling refunds a paid
+order, withdraws a pending offer and frees the rider's slot in the same transaction.
+
 ## Conventions
 
 - Money is integer paise. Times are UTC. Ids are UUID strings.

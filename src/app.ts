@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from './errors.js';
 import { evalRouter } from './eval/routes.js';
 import { healthRouter } from './health.js';
 import { buildOpenApiDocument } from './openapi.js';
+import { orderRouter } from './orders/routes.js';
 import { restaurantRouter } from './restaurants/routes.js';
 
 export function createApp() {
@@ -23,6 +24,7 @@ export function createApp() {
   app.use(healthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/restaurants', restaurantRouter);
+  app.use('/api/orders', orderRouter);
   if (config.EVAL_MODE) app.use('/api/eval', evalRouter());
 
   const document = buildOpenApiDocument();
