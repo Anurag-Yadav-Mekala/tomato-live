@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
+import { adminRouter } from './admin/routes.js';
 import { authRouter } from './auth/routes.js';
 import { config } from './config.js';
 import { errorHandler, notFoundHandler } from './errors.js';
@@ -11,6 +12,7 @@ import { orderRouter } from './orders/routes.js';
 import { paymentRouter, webhookRouter } from './payments/routes.js';
 import { restaurantRouter } from './restaurants/routes.js';
 import { riderRouter } from './riders/routes.js';
+import { supportRouter } from './support/routes.js';
 import { trackingRouter } from './tracking/routes.js';
 
 export function createApp() {
@@ -33,6 +35,8 @@ export function createApp() {
   app.use('/api/orders', trackingRouter);
   app.use('/api/payments', paymentRouter);
   app.use('/api/riders', riderRouter);
+  app.use('/api/support', supportRouter);
+  app.use('/api/admin', adminRouter);
   if (config.EVAL_MODE) app.use('/api/eval', evalRouter());
 
   const document = buildOpenApiDocument();

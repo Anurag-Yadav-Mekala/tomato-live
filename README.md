@@ -161,6 +161,32 @@ heartbeat re-reads the order, which covers lost messages and notices riders goin
 - `eta_seconds` is null, with `eta_unavailable_reason`, while the food is not ready, no rider is
   assigned, or the rider is offline.
 
+## Support and delay reasons
+
+`POST /api/support/ask` with `{"question": "Why is it late?", "order_id": "optional"}`:
+
+1. The server picks the order (the given one, or the customer's latest open one) and checks access.
+2. Groq picks one tool: `getOrderStatus`, `getRiderTracking` or `getDelayReason`.
+3. The server runs the tool on real data and writes the answer from the result.
+
+The model never writes the answer, and its text and arguments are ignored, so it cannot invent a
+status. Each reply includes the true `status`, the `facts` used and the `tool_calls` made. Groq sees
+only the question and the order id. If Groq is missing, slow or rate limited, keyword rules pick the
+tool and `source` is `fallback`.
+
+**Delay reasons** compare each stage with the time the promise allowed for it, and blame the stage
+that went over by the most:
+
+| Stage | Allowed | Reason |
+| --- | --- | --- |
+| Payment | 1 min | `PAYMENT_PENDING` |
+| Restaurant | its preparation time | `RESTAURANT_DELAY` |
+| Finding a rider | 2 min | `NO_RIDER_AVAILABLE` or `OFFERS_NOT_ACCEPTED` |
+| Pickup | 7 min | `PICKUP_DELAY` or `RIDER_OFFLINE` |
+| Ride to the customer | travel estimate | `DELIVERY_DELAY` or `RIDER_OFFLINE` |
+
+Admins see every late order of the last 24 hours at `GET /api/admin/delays`.
+
 ## Conventions
 
 - Money is integer paise. Times are UTC. Ids are UUID strings.

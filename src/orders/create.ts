@@ -9,7 +9,7 @@ import { loadOrder } from './queries.js';
 import type { CreateOrderInput, Order } from './schemas.js';
 
 const MAX_TOTAL = 100_000_000; // paise
-/** Time allowed for finding a rider and handing over the food. */
+/** Time allowed for payment (1 min), finding a rider (2) and pickup (7). See support/delay.ts. */
 const HANDOVER_SECONDS = 10 * 60;
 
 /**

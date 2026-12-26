@@ -37,6 +37,11 @@ const schema = z.object({
   // How soon an order that found no free rider is tried again.
   DISPATCH_RETRY_SECONDS: z.coerce.number().positive().default(2),
   TRACKING_HEARTBEAT_SECONDS: z.coerce.number().positive().default(15),
+  // Optional. Without a key, support questions use keyword rules instead of Groq.
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
+  GROQ_URL: z.url().default('https://api.groq.com/openai/v1/chat/completions'),
+  GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
   // Travel estimates: straight-line distance x road factor, at an average speed.
   ROAD_FACTOR: z.coerce.number().min(1).default(1.3),
   RIDER_SPEED_KMH: z.coerce.number().positive().default(25),

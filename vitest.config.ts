@@ -10,6 +10,7 @@ Object.assign(process.env, {
   DB_NAME: 'tomato_test',
   JWT_SECRET: 'test-only-secret-that-is-long-enough',
   EVAL_MODE: 'true',
+  GROQ_API_KEY: '', // tests never call the real service
   WEBHOOK_SECRET: 'whsec_aiopen_r2_test',
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6380/1',
 });
