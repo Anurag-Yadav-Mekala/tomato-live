@@ -87,7 +87,8 @@ Set `DEMO_PASSWORD` in `.env` (12 to 72 characters) before starting. All demo ac
 | Rider | `/rider/login` | `rider1@demo.test` to `rider4@demo.test` |
 | Admin | `/admin/login` | `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env` |
 
-The live site has the same demo accounts. Anyone can also register there as a customer, restaurant or rider, and
+**On the live site**, the customer, restaurant and rider accounts above use the password `ccd12b5438e344df`. They hold only demo data.
+Admin logins are not published. Anyone can also register there as a customer, restaurant or rider, and
 automated tests can get ready-made accounts with tokens from `POST /api/eval/actors`.
 
 ## Develop and test
