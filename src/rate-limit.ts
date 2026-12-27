@@ -58,8 +58,13 @@ export const limitLogin: RequestHandler = async (req, res, next) => {
   next();
 };
 
-/** Support questions use a small shared Groq quota, so they are limited for everyone. */
+/**
+ * Support questions use a small shared Groq quota, so they are limited for everyone.
+ * Evaluation customers get more room, but few enough that the limit can be seen working.
+ */
 export const limitSupport: RequestHandler = async (_req, res, next) => {
-  await consume(res, `support:${(res.locals.user as AuthUser).id}`, config.SUPPORT_REQUESTS_PER_MINUTE);
+  const user = res.locals.user as AuthUser;
+  const limit = user.isEval ? config.EVAL_SUPPORT_REQUESTS_PER_MINUTE : config.SUPPORT_REQUESTS_PER_MINUTE;
+  await consume(res, `support:${user.id}`, limit);
   next();
 };

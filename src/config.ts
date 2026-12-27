@@ -45,6 +45,7 @@ const schema = z.object({
   // Requests per minute. See rate-limit.ts.
   IP_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(30),
   SUPPORT_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  EVAL_SUPPORT_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(30),
   EVAL_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(30_000),
   // How many proxies in front of the API may set X-Forwarded-For. 1 behind Caddy.
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),

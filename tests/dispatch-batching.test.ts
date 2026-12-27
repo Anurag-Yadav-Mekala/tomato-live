@@ -47,6 +47,18 @@ describe('batching', () => {
     expect(stats.body.offers.batched).toBeGreaterThanOrEqual(2);
   });
 
+  it('ends the batch when one of the two offers is declined', async () => {
+    const { riders, readyOrder } = await scene([500]);
+    const [first, second] = [await readyOrder(), await readyOrder()];
+    await deliverTo(first, 2000);
+    await deliverTo(second, 2500);
+    await dispatchOrder(first);
+    expect(await batchOf(second)).not.toBeNull();
+    const declined = (await offersOf(riders[0]!)).find((o) => o.order_id === first)!;
+    await answer(riders[0]!, declined.offer_id, 'reject').expect(200);
+    expect(await batchOf(second)).toBeNull();
+  });
+
   it('does not pair distant addresses, or more than two orders', async () => {
     const { riders, readyOrder } = await scene([500], 4);
     const ids = [await readyOrder(), await readyOrder(), await readyOrder(), await readyOrder()];
@@ -102,6 +114,16 @@ describe('surge', () => {
     await readyOrder();
     await dispatchOrder(first);
     expect((await offersOf(riders[0]!)).map((o) => o.order_id)).toEqual([first]);
+  });
+
+  it('does not slow down older orders because of searches for newer ones', async () => {
+    const { readyOrder } = await scene([], 1);
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push(await readyOrder());
+    for (let i = 0; i < 3; i++) await dispatchOrder(ids[3]!);
+    const failures = async (id: string) => (await row('SELECT failed_searches AS n FROM orders WHERE id = ?', [id])).n;
+    expect(await failures(ids[3]!)).toBe(3);
+    expect(await failures(ids[0]!)).toBe(0);
   });
 
   it('keeps orders in place when there are enough riders', async () => {

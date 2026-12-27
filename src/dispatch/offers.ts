@@ -19,6 +19,7 @@ type OfferRow = {
   order_id: string;
   rider_id: string;
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'CANCELLED';
+  batch_id: string | null;
   expired: 0 | 1;
 };
 
@@ -85,6 +86,12 @@ async function joinBatch(conn: PoolConnection, order: OrderRow, riderId: string)
   return batchId;
 }
 
+/** A trip needs both orders, so when one offer ends the other is single again. Needs the rider lock. */
+export async function endBatch(conn: PoolConnection, riderId: string, batchId: string | null) {
+  if (!batchId) return;
+  await conn.query('UPDATE rider_offers SET batch_id = NULL WHERE rider_id = ? AND batch_id = ?', [riderId, batchId]);
+}
+
 /** The offer's order never changes, so it can be read before taking locks. */
 async function findOffer(offerId: string, riderId?: string): Promise<OfferRow> {
   const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM rider_offers WHERE id = ?', [offerId]);
@@ -98,7 +105,7 @@ async function findOffer(offerId: string, riderId?: string): Promise<OfferRow> {
 async function lockRiderAndOffer(conn: PoolConnection, riderId: string, offerId: string): Promise<OfferRow> {
   await conn.query('SELECT id FROM riders WHERE id = ? FOR UPDATE', [riderId]);
   const [rows] = await conn.query<RowDataPacket[]>(
-    'SELECT id, order_id, rider_id, status, expires_at <= NOW(3) AS expired FROM rider_offers WHERE id = ? FOR UPDATE',
+    'SELECT id, order_id, rider_id, status, batch_id, expires_at <= NOW(3) AS expired FROM rider_offers WHERE id = ? FOR UPDATE',
     [offerId],
   );
   return rows[0] as OfferRow;
@@ -135,6 +142,7 @@ export async function acceptOffer(riderId: string, offerId: string) {
 async function closeOffer(conn: PoolConnection, offer: OfferRow, status: 'REJECTED' | 'EXPIRED') {
   await conn.query('UPDATE rider_offers SET status = ?, responded_at = NOW(3) WHERE id = ?', [status, offer.id]);
   await conn.query('UPDATE riders SET reserved_slots = reserved_slots - 1 WHERE id = ?', [offer.rider_id]);
+  await endBatch(conn, offer.rider_id, offer.batch_id);
   await conn.query(
     "UPDATE orders SET dispatch_status = 'SEARCHING', next_dispatch_at = NULL, version = version + 1 WHERE id = ?",
     [offer.order_id],

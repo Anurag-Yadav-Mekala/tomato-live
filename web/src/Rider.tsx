@@ -66,6 +66,8 @@ export function Rider({ user }: { user: User }) {
     return () => clearInterval(timer);
   }, [mode, hasPosition, me]);
 
+  // Kept here, so the message stays when an expired offer's card disappears.
+  const offerAction = useAction();
   const refresh = async () => { await Promise.all([offers.reload(), route.reload(), info.reload()]); };
   const markers = useMemo<Marker[]>(
     () => [
@@ -100,9 +102,9 @@ export function Rider({ user }: { user: User }) {
       </section>
       <section>
         <h2>Offers</h2>
-        <ErrorText>{offers.error}</ErrorText>
+        <ErrorText>{offers.error ?? offerAction.error}</ErrorText>
         {offers.data?.offers.length === 0 && <Empty>{mode === 'offline' ? 'Go online to get offers.' : 'No offers right now.'}</Empty>}
-        {offers.data?.offers.map((o) => <Offer key={o.offer_id} me={me} offer={o} onDone={refresh} />)}
+        {offers.data?.offers.map((o) => <Offer key={o.offer_id} me={me} offer={o} action={offerAction} onDone={refresh} />)}
         <h2>Your route</h2>
         {stops.length === 0 && <Empty>Accepted orders appear here.</Empty>}
         {stops.map((s, i) => (
@@ -114,16 +116,17 @@ export function Rider({ user }: { user: User }) {
   );
 }
 
-function Offer({ me, offer, onDone }: { me: string; offer: { offer_id: string; order_id: string }; onDone: () => Promise<void> }) {
+function Offer({ me, offer, action, onDone }: {
+  me: string; offer: { offer_id: string; order_id: string }; action: ReturnType<typeof useAction>; onDone: () => Promise<void>;
+}) {
   const { data: order } = usePolling(() => api<Order>('GET', `/orders/${offer.order_id}`), 60_000);
-  const { busy, error, run } = useAction();
+  const { busy, run } = action;
   const answer = (what: 'accept' | 'reject') =>
     run(async () => { try { await api('POST', `${me}/offers/${offer.offer_id}/${what}`); } finally { await onDone(); } });
   return (
     <div className="card stack highlight">
       <span className="row"><strong>{order?.pickup.name ?? shortId(offer.order_id)}</strong>{order && <span>{rupees(order.total)}</span>}</span>
       {order && <span className="muted">To {order.delivery.address ?? 'the customer'} · <Items order={order} /></span>}
-      <ErrorText>{error}</ErrorText>
       <span className="buttons">
         <button className="primary" disabled={busy} onClick={() => answer('accept')}>Accept</button>
         <button disabled={busy} onClick={() => answer('reject')}>Decline</button>

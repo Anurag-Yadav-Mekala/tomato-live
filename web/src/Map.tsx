@@ -53,7 +53,7 @@ export function Map({ markers, centre, onPick }: { markers: Marker[]; centre?: P
       }
     }
     if (changed && markers.length > 0) {
-      map.current!.fitBounds(L.latLngBounds(markers.map((m) => m.at)), { padding: [40, 40], maxZoom: 15 });
+      map.current!.fitBounds(L.latLngBounds(markers.map((m) => m.at)), { padding: [40, 40], maxZoom: 15, animate: false });
     }
   }, [markers]);
 

@@ -53,6 +53,16 @@ describe('location pings', () => {
     }
   });
 
+  it('lists online riders for admins even when many newer ones exist', async () => {
+    const { riders } = await createActors({ riders: 1 });
+    const old = riders[0]!;
+    await createActors({ riders: 210 });
+    await post(`/api/riders/${old.id}/location`, old.token, { lat: 1, lng: 1 }).expect(200);
+    const { body } = await get('/api/riders', adminToken).expect(200);
+    expect(body.riders).toHaveLength(200);
+    expect(body.riders.map((r: { id: string }) => r.id)).toContain(old.id);
+  });
+
   it('limits rider details to the rider and admins', async () => {
     await get(`/api/riders/${rider.id}`, other.token).expect(403);
     await get(`/api/riders/${rider.id}`, adminToken).expect(200);

@@ -32,6 +32,11 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
     headers: { ...auth(), ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
+  if (response.status === 401 && loadSession()) {
+    // The login has expired, so go back to the sign-in page.
+    saveSession(null);
+    location.reload();
+  }
   if (!response.ok) throw await toError(response);
   return response.json();
 }

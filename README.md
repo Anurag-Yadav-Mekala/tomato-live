@@ -240,7 +240,7 @@ Counted per minute in Redis. Over the limit gives 429 `RATE_LIMITED` with a `Ret
 | Customer, rider | 240, 600 |
 | Restaurant, admin | 1200 |
 | Evaluation actor | 30,000 |
-| Support questions, per account | 10 |
+| Support questions, per account | 10, or 30 for evaluation actors |
 | Login, per account and address | 30 |
 | Creating accounts, per address | 30, or 30,000 in evaluation mode |
 

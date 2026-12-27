@@ -57,7 +57,16 @@ export async function dispatchOrder(orderId: string): Promise<void> {
   if (await offerOrder(orderId, radii)) {
     const companion = await findCompanion(orderId);
     if (companion) await offerOrder(companion, radii);
+    return;
   }
+  // Nobody is free. The recovery loop tries again at next_dispatch_at. Only this order is
+  // put back: the others handled above have their own schedule.
+  await pool.query(
+    `UPDATE orders
+     SET next_dispatch_at = NOW(3) + INTERVAL IF(failed_searches < ?, ?, ?) SECOND, failed_searches = failed_searches + 1
+     WHERE id = ? AND status = 'READY' AND dispatch_status = 'SEARCHING'`,
+    [FAST_RETRIES, config.DISPATCH_RETRY_SECONDS, SLOW_RETRY_SECONDS, orderId],
+  );
 }
 
 async function loadPickup(orderId: string): Promise<Location | null> {
@@ -95,16 +104,7 @@ async function offerOrder(orderId: string, radii: number[]): Promise<boolean> {
     const last = tried.get(r.riderId);
     return last && Date.now() - last.getTime() >= REOFFER_AFTER_MS;
   });
-  if ((await offerToFirst(orderId, again)) === 'done') return true;
-
-  // Nobody is free. The recovery loop tries again at next_dispatch_at.
-  await pool.query(
-    `UPDATE orders
-     SET next_dispatch_at = NOW(3) + INTERVAL IF(failed_searches < ?, ?, ?) SECOND, failed_searches = failed_searches + 1
-     WHERE id = ? AND status = 'READY' AND dispatch_status = 'SEARCHING'`,
-    [FAST_RETRIES, config.DISPATCH_RETRY_SECONDS, SLOW_RETRY_SECONDS, orderId],
-  );
-  return false;
+  return (await offerToFirst(orderId, again)) === 'done';
 }
 
 /** Tries the longest-waiting orders around a rider who has a free slot again. */

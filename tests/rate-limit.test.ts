@@ -65,7 +65,7 @@ describe('rate limits', () => {
   it('limits support questions for everyone', async () => {
     const { customers } = await createActors({ customers: 1 });
     const { id, token } = customers[0]!;
-    await preset(`support:${id}`, config.SUPPORT_REQUESTS_PER_MINUTE);
+    await preset(`support:${id}`, config.EVAL_SUPPORT_REQUESTS_PER_MINUTE);
     await post('/api/support/ask', token, { question: 'where is my order' }).expect(429);
     await get('/api/orders', token).expect(200);
   });

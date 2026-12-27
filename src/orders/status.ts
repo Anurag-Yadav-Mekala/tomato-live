@@ -1,6 +1,7 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { AuthUser } from '../auth/tokens.js';
 import { withTransaction } from '../db.js';
+import { endBatch } from '../dispatch/offers.js';
 import { enqueueDispatch, enqueueRiderFree } from '../dispatch/queue.js';
 import { AppError } from '../errors.js';
 import { publishOrderChange, publishRiderOrders } from '../tracking/events.js';
@@ -76,12 +77,13 @@ async function releaseRider(conn: PoolConnection, order: OrderRow): Promise<stri
     return order.rider_id;
   }
   const [offers] = await conn.query<RowDataPacket[]>(
-    "SELECT id, rider_id FROM rider_offers WHERE order_id = ? AND status = 'PENDING'",
+    "SELECT id, rider_id, batch_id FROM rider_offers WHERE order_id = ? AND status = 'PENDING'",
     [order.id],
   );
   const offer = offers[0];
   if (!offer) return null;
   await conn.query('UPDATE riders SET reserved_slots = reserved_slots - 1 WHERE id = ?', [offer.rider_id]);
   await conn.query("UPDATE rider_offers SET status = 'CANCELLED', responded_at = NOW(3) WHERE id = ?", [offer.id]);
+  await endBatch(conn, offer.rider_id, offer.batch_id);
   return offer.rider_id;
 }

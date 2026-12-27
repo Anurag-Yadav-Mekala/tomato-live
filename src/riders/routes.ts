@@ -43,7 +43,7 @@ documentRoute({
   method: 'get',
   path: '/api/riders',
   tag: 'Riders',
-  summary: 'List the newest riders with load and presence (admin)',
+  summary: 'List riders with load and presence, online ones first (admin)',
   auth: true,
   response: z.object({ riders: z.array(riderSchema) }),
 });

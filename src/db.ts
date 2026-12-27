@@ -11,6 +11,9 @@ export const connectionOptions = {
   database: config.DB_NAME,
   timezone: 'Z',
   decimalNumbers: true,
+  // After MySQL restarts, the first login needs its public key. Without this, logins fail until
+  // something else has logged in. MySQL is only reachable on this machine's private network.
+  allowPublicKeyRetrieval: true,
 };
 
 export const pool = mysql.createPool({ ...connectionOptions, connectionLimit: config.DB_POOL_SIZE });

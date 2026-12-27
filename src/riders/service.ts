@@ -4,7 +4,7 @@ import { pool } from '../db.js';
 import { AppError } from '../errors.js';
 import { registry } from '../openapi.js';
 import { locationSchema } from '../validation.js';
-import { getPositions } from './locations.js';
+import { getPositions, onlineRiderIds } from './locations.js';
 
 export const riderSchema = registry.register(
   'Rider',
@@ -47,8 +47,12 @@ export async function getRider(id: string): Promise<Rider> {
   return rider;
 }
 
-/** The newest riders, for the admin dashboard. */
+/** Online riders first, then the newest, for the admin dashboard. */
 export async function listRiders(): Promise<Rider[]> {
-  const [rows] = await pool.query<RowDataPacket[]>(`${SELECT_RIDERS} ORDER BY u.created_at DESC, r.id LIMIT 200`);
+  const online = await onlineRiderIds(200);
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `${SELECT_RIDERS} ORDER BY r.id IN (?) DESC, u.created_at DESC, r.id LIMIT 200`,
+    [online.length > 0 ? online : ['']],
+  );
   return toRiders(rows);
 }
