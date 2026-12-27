@@ -21,7 +21,7 @@ Variables:
   `WEBHOOK_SECRET=whsec_aiopen_r2_test`, `DB_HOST=mysql.railway.internal`, `DB_PORT=3306`,
   `DB_PASSWORD=${{mysql.MYSQL_PASSWORD}}` and
   `REDIS_URL=redis://default:${{redis.REDIS_PASSWORD}}@redis.railway.internal:6379/0`
-- `api` only: `CLIENT_IP_HEADER=x-real-ip`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`
+- `api` only: `CLIENT_IP_HEADER=x-real-ip`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN2_EMAIL`, `ADMIN2_PASSWORD`, `DEMO_PASSWORD`
 
 Deploy an update with `railway up --service api`, then `railway up --service worker`.
 

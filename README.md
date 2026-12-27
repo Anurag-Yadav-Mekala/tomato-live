@@ -1,7 +1,8 @@
 # Tomato Live
 
-Food delivery backend: orders, payments, rider dispatch and live tracking.
-Built with Node.js, Express, TypeScript, MySQL 8, Redis and BullMQ.
+Food delivery platform: orders, payments, rider dispatch and live tracking, with screens for customers,
+restaurants, riders and operations.
+Built with Node.js, Express, TypeScript, MySQL 8, Redis, BullMQ and React.
 
 - [Run](#run) · [Develop and test](#develop-and-test) · [Simulator](#simulator) · [Deploy](deploy/README.md)
 - [Auth](#auth-and-roles) · [Orders](#orders) · [Payments](#payments) · [Rider locations](#rider-locations) ·
@@ -38,14 +39,17 @@ One codebase runs as two processes: the API and a background worker.
 | `riders` | Location store and rider endpoints |
 | `dispatch` | Offers, nearest-rider search, queue, worker, recovery |
 | `tracking` | Change notifications, ETA and the live stream |
+| `notifications` | Live updates for each account, and their history |
+| `account` | Saved delivery addresses |
 | `support`, `admin` | Support answers, delay reasons, dashboard numbers |
+| `demo` | Demo accounts, menus and photos |
 
 ## Run
 
 Needs Docker.
 
 1. Copy `.env.example` to `.env` and set the passwords, `JWT_SECRET` and `WEBHOOK_SECRET`.
-   Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` too if you want an admin account.
+   Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for an admin account, and `ADMIN2_EMAIL` and `ADMIN2_PASSWORD` for a second one.
 2. Run `docker compose up -d --build --wait`. Migrations run automatically.
 3. Open http://localhost:3000 for the web app, http://localhost:3000/docs for the API and
    http://localhost:3000/health for status.
@@ -69,23 +73,29 @@ npm test             # uses the real MySQL and Redis, in the tomato_test databas
 
 ## Web app
 
-A small React app in `web/`, served by the API. Each role gets its own screen after signing in:
+A React app in `web/`, served by the API. Each role has its own sign-in page and screens, and they work on phones too:
 
-| Role | What they can do |
-| --- | --- |
-| Customer | Order, pay (simulated), follow the rider on a map with live ETA, cancel, ask support |
-| Restaurant | Accept or reject orders, mark food ready, edit the menu |
-| Rider | Go online, answer offers, follow the route, mark pickup and delivery |
-| Admin | Live numbers, orders, riders, dispatch offers and delay reasons |
+| Role | Page | What they can do |
+| --- | --- | --- |
+| Customer | `/` | Search and filter restaurants, basket, checkout, saved addresses, past orders, live map with ETA, support |
+| Restaurant | `/partner` | Order board with cooking timers, menu and photos, open or closed, history, last 24 hours in numbers |
+| Rider | `/rider` | Go online, offers with a countdown, stops on a map, capacity and vehicle, history |
+| Admin | `/admin` | Live map, orders, restaurants, riders, dispatch, delays, hourly charts, system health |
 
-To try it quickly, set `DEMO_PASSWORD` in `.env` before starting. That creates `customer@demo.test`,
-`restaurant1@demo.test`, `restaurant2@demo.test`, `rider1@demo.test` and `rider2@demo.test`.
-Each browser tab has its own sign-in, so one window can show every role. A rider's **demo mode**
-rides to the next stop by itself.
+Customers, restaurants and riders can register. Admins can only sign in. Signing in on another role's page
+is refused with a link to the right one.
 
-After a simulator run, wait a minute before a demo. The simulated riders work in the same area and count
-as online for 60 seconds after their last ping, so they may be offered your order first.
-The reverse is also true: during an evaluation, keep demo riders offline, or they may be offered test orders.
+**Live updates:** `GET /api/notifications/stream` tells each account that one of its orders changed. The screen then
+loads the current data, so a missed message cannot leave it wrong. Lists are also loaded again every few seconds.
+
+**Demo data:** set `DEMO_PASSWORD` in `.env` before starting. That creates `restaurant1@demo.test` to `restaurant10@demo.test`,
+`rider1@demo.test` to `rider4@demo.test`, and `customer@demo.test`, `customer2@demo.test` and `customer3@demo.test`.
+One browser can be signed in to all four roles at once. A rider's **practice ride** goes to the next stop by itself.
+
+**Test traffic stays apart:** evaluation orders are only offered to evaluation riders, and demo orders only to demo and real
+riders. The operations screens leave test traffic out unless **Test traffic** is on.
+
+The food photos are from Unsplash, with credits in `web/public/food/CREDITS.md`.
 
 Tracking uses `fetch` to read the event stream, because the browser's `EventSource` cannot send
 the login token in a header.
@@ -122,7 +132,8 @@ deliveries free up slots.
 
 `POST /api/auth/register` creates a customer, restaurant or rider and returns a JWT.
 `POST /api/auth/login` returns one for an existing account. Send it as `Authorization: Bearer <token>`.
-Admins cannot register; the migrate step creates one from the environment.
+Admins cannot register; the migrate step creates up to two from the environment.
+Login may also send `role`. An account with another role then gets a 403 `WRONG_ROLE`.
 
 With `EVAL_MODE=true`, `POST /api/eval/actors` creates test actors and returns their tokens.
 These accounts have no email or password, so they cannot log in, and they can never be admins.
@@ -142,6 +153,7 @@ Their tokens stop working when `EVAL_MODE` is off.
 
 - Item ids come from `GET /api/restaurants/:id/menu`. The server calculates `total`.
 - `delivery` is optional when the customer has a saved address. Evaluation customers always have one.
+- `note` is optional, for the restaurant and rider. A closed restaurant refuses orders with a 409 `RESTAURANT_CLOSED`.
 - Evaluation customers may also leave out `items` to order one of the first menu item.
 - The same key and body returns the original order with `Idempotent-Replayed: true`. The same key with a different body is a 409.
 
@@ -187,8 +199,8 @@ provider, which signs an event and sends it to the webhook over HTTP.
 
 Riders send `POST /api/riders/:id/location` with `{"lat": 12.97, "lng": 77.59}` every 5 seconds.
 
-- Each ping is one atomic Redis write to two keys: `riders:geo` (latest position, for `GEOSEARCH`)
-  and `riders:seen` (a sorted set of last ping times).
+- Each ping is one atomic Redis write to two keys: the latest position, for `GEOSEARCH`, and `riders:seen`
+  (a sorted set of last ping times). Positions are in `riders:geo` for evaluation riders and `riders:geo:live` for everyone else.
 - Pings never touch MySQL, and each rider keeps one entry in each key. Memory depends on the number
   of riders, not the number of pings.
 - A rider whose last ping is 60 seconds old is offline and left out of nearest-rider searches.
