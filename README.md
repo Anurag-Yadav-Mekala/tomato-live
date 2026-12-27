@@ -8,6 +8,8 @@ Built with Node.js, Express, TypeScript, MySQL 8, Redis and BullMQ.
   [Dispatch](#dispatch) · [Rate limits](#rate-limits) · [Web app](#web-app) · [Live tracking](#live-tracking) · [Support](#support-and-delay-reasons)
 - [Known limits](#known-limits)
 
+Live: https://tomato-live-dispatch.up.railway.app ([API docs](https://tomato-live-dispatch.up.railway.app/docs/))
+
 ## Architecture
 
 ```mermaid

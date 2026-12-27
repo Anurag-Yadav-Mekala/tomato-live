@@ -30,6 +30,8 @@ async function consume(res: Response, key: string, limit: number) {
   }
 }
 
+const clientIp = (req: Request) => (config.CLIENT_IP_HEADER && req.get(config.CLIENT_IP_HEADER)) || req.ip;
+
 /** Requests per minute for one account. Restaurants and riders poll more than customers. */
 const perMinute: Record<Role, number> = { customer: 240, restaurant: 1200, rider: 600, admin: 1200 };
 
@@ -45,7 +47,7 @@ export function limitUser(res: Response, user: AuthUser) {
 export function limitByIp(name: string): RequestHandler {
   return async (req: Request, res, next) => {
     const limit = config.EVAL_MODE ? config.EVAL_REQUESTS_PER_MINUTE : config.IP_REQUESTS_PER_MINUTE;
-    await consume(res, `ip:${name}:${req.ip}`, limit);
+    await consume(res, `ip:${name}:${clientIp(req)}`, limit);
     next();
   };
 }
@@ -54,7 +56,7 @@ export function limitByIp(name: string): RequestHandler {
 export const limitLogin: RequestHandler = async (req, res, next) => {
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   const account = createHash('sha256').update(email).digest('hex').slice(0, 24);
-  await consume(res, `login:${req.ip}:${account}`, config.IP_REQUESTS_PER_MINUTE);
+  await consume(res, `login:${clientIp(req)}:${account}`, config.IP_REQUESTS_PER_MINUTE);
   next();
 };
 

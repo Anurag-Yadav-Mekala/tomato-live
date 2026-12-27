@@ -52,6 +52,25 @@ describe('rate limits', () => {
     }
   });
 
+  it('uses the address header of the host when one is configured', async () => {
+    const limit = config.IP_REQUESTS_PER_MINUTE;
+    config.IP_REQUESTS_PER_MINUTE = 1;
+    config.CLIENT_IP_HEADER = 'x-real-ip';
+    const email = `${randomUUID()}@example.test`;
+    const attempt = (ip: string) =>
+      request(app).post('/api/auth/login').set('X-Real-IP', ip).send({ email, password: 'x' });
+    try {
+      // Up to 3 attempts, in case the minute changes on the way.
+      const statuses = [];
+      for (let i = 0; i < 3; i++) statuses.push((await attempt('203.0.113.1')).status);
+      expect(statuses).toContain(429);
+      await attempt('203.0.113.2').expect(401);
+    } finally {
+      config.IP_REQUESTS_PER_MINUTE = limit;
+      config.CLIENT_IP_HEADER = undefined;
+    }
+  });
+
   it('lets an evaluator create actors one by one', async () => {
     const limit = config.IP_REQUESTS_PER_MINUTE;
     config.IP_REQUESTS_PER_MINUTE = 1;

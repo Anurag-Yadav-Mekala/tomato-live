@@ -1,7 +1,33 @@
-# Deploying to a server
+# Deploying
 
-These steps are for Ubuntu on an Oracle Always Free VM (Ampere A1, 2 OCPUs and 12 GB is plenty).
-Any Linux server with Docker works the same way.
+The live site runs on [Railway](#railway). [Any Linux server with Docker](#a-linux-server) also works.
+
+## Railway
+
+One project with four services, all in the same region. Only `api` has a public address.
+
+| Service | Source | Start command | Storage |
+| --- | --- | --- | --- |
+| `mysql` | image `mysql:8.4` | `docker-entrypoint.sh mysqld --disable-log-bin --innodb-redo-log-capacity=64M --default-time-zone=+00:00 --character-set-server=utf8mb4` | `/var/lib/mysql` |
+| `redis` | image `redis:8-alpine` | `/bin/sh -c "chown -R redis:redis /data && exec docker-entrypoint.sh redis-server --appendonly yes --maxmemory-policy noeviction --requirepass $REDIS_PASSWORD"` | `/data` |
+| `api` | this repository | from the Dockerfile; pre-deploy `node dist/migrate.js`; health check `/health` | |
+| `worker` | this repository | `node dist/worker.js` | |
+
+Variables:
+
+- `mysql`: `MYSQL_DATABASE=tomato`, `MYSQL_USER=tomato`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`
+- `redis`: `REDIS_PASSWORD`
+- `api` and `worker`: `PORT=3000`, `JWT_SECRET`, `GROQ_API_KEY`, `EVAL_MODE=true`,
+  `WEBHOOK_SECRET=whsec_aiopen_r2_test`, `DB_HOST=mysql.railway.internal`, `DB_PORT=3306`,
+  `DB_PASSWORD=${{mysql.MYSQL_PASSWORD}}` and
+  `REDIS_URL=redis://default:${{redis.REDIS_PASSWORD}}@redis.railway.internal:6379/0`
+- `api` only: `CLIENT_IP_HEADER=x-real-ip`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`
+
+Deploy an update with `railway up --service api`, then `railway up --service worker`.
+
+## A Linux server
+
+These steps are for Ubuntu with at least 4 GB of memory.
 
 1. **Open the ports.** In the VM's subnet security list, allow inbound TCP 80 and 443 from `0.0.0.0/0`.
    Leave everything else closed. MySQL and Redis are only reachable from the server itself.

@@ -49,6 +49,9 @@ const schema = z.object({
   EVAL_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(30_000),
   // How many proxies in front of the API may set X-Forwarded-For. 1 behind Caddy.
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  // Optional. A header the host always sets to the caller's address, for hosts whose number of
+  // proxies varies. Railway: x-real-ip.
+  CLIENT_IP_HEADER: z.string().optional(),
   // During a surge, searches also reach this far.
   SURGE_RADIUS_M: z.coerce.number().positive().default(15_000),
   // Travel estimates: straight-line distance x road factor, at an average speed.
