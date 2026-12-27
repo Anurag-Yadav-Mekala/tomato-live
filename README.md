@@ -83,6 +83,7 @@ rides to the next stop by itself.
 
 After a simulator run, wait a minute before a demo. The simulated riders work in the same area and count
 as online for 60 seconds after their last ping, so they may be offered your order first.
+The reverse is also true: during an evaluation, keep demo riders offline, or they may be offered test orders.
 
 Tracking uses `fetch` to read the event stream, because the browser's `EventSource` cannot send
 the login token in a header.
@@ -107,6 +108,10 @@ not delivered. Result of the 300-order run on a laptop, with batching and surge 
 | Double assignments, over capacity, server errors | 0, 0, 0 |
 | Ready until the rider sees the offer | 688 ms typical, 1545 ms at worst (riders check once a second) |
 | Offers declined and moved to another rider | 32 |
+
+The same load was also run while the worker was killed and Redis and MySQL were restarted. All 300 orders
+were still delivered once each, with correct rider counters. Requests made while MySQL was down failed with a
+500 and worked when repeated.
 
 100 riders with capacity 2 can hold 200 orders at once, so 300 orders only finish because
 deliveries free up slots.
