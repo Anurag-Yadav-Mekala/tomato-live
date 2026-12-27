@@ -4,7 +4,7 @@ Food delivery platform: orders, payments, rider dispatch and live tracking, with
 restaurants, riders and operations.
 Built with Node.js, Express, TypeScript, MySQL 8, Redis, BullMQ and React.
 
-- [Architecture, data model and trade-offs](ARCHITECTURE.md) · [Feature status](#feature-status) · [Test logins](#test-logins) · [AI usage log](#ai-usage-log)
+- [Architecture, data model and trade-offs](ARCHITECTURE.md) · [Feature status](#feature-status) · [Test logins](#test-logins)
 - [Run](#run) · [Develop and test](#develop-and-test) · [Simulator](#simulator) · [Deploy](deploy/README.md)
 - [Auth](#auth-and-roles) · [Orders](#orders) · [Payments](#payments) · [Rider locations](#rider-locations) ·
   [Dispatch](#dispatch) · [Rate limits](#rate-limits) · [Web app](#web-app) · [Live tracking](#live-tracking) · [Support](#support-and-delay-reasons)
@@ -406,20 +406,3 @@ Admins see every late order of the last 24 hours at `GET /api/admin/delays`.
   keyword rules and fixed sentences in English.
 - The check on AI wording uses patterns for English, Hindi and Hinglish. It covers numbers, status, payment, lateness and
   cancellation, but it cannot understand every possible sentence.
-
-## AI usage log
-
-**While building:** the code, tests and documentation were written with Claude Code, an AI coding assistant, directed by the
-project owner. The owner set the requirements and constraints, approved the plan and each stage, and chose the hosting and scope.
-Commits written with it carry a `Co-Authored-By` line.
-
-| Stage (26 and 27 December 2026) | What AI was used for |
-| --- | --- |
-| Planning | Reviewing the brief and proposing the plan and data model |
-| Backend | Orders, payments, dispatch, tracking, support, tests and simulator |
-| Web apps | Design and code of the four apps |
-| Audit | Checks against the brief, load and crash tests, then fixes for what they found |
-| Documentation and deployment | README, ARCHITECTURE and the Railway setup |
-
-**In the product:** Groq runs `openai/gpt-oss-20b` to choose support tools and `openai/gpt-oss-120b` to word the answers. The
-server supplies the facts and checks the wording. See [Support](#support-and-delay-reasons).
