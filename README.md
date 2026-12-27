@@ -4,6 +4,7 @@ Food delivery platform: orders, payments, rider dispatch and live tracking, with
 restaurants, riders and operations.
 Built with Node.js, Express, TypeScript, MySQL 8, Redis, BullMQ and React.
 
+- [Architecture, data model and trade-offs](ARCHITECTURE.md) · [Feature status](#feature-status) · [Test logins](#test-logins) · [AI usage log](#ai-usage-log)
 - [Run](#run) · [Develop and test](#develop-and-test) · [Simulator](#simulator) · [Deploy](deploy/README.md)
 - [Auth](#auth-and-roles) · [Orders](#orders) · [Payments](#payments) · [Rider locations](#rider-locations) ·
   [Dispatch](#dispatch) · [Rate limits](#rate-limits) · [Web app](#web-app) · [Live tracking](#live-tracking) · [Support](#support-and-delay-reasons)
@@ -46,6 +47,23 @@ One codebase runs as two processes: the API and a background worker.
 | `support`, `admin` | Support answers, delay reasons, dashboard numbers |
 | `demo` | Demo accounts, menus and photos |
 
+## Feature status
+
+| Feature | Status |
+| --- | --- |
+| Accounts, roles, validation, one error format | Done |
+| Orders with idempotency keys and a strict state machine | Done |
+| Rider locations, offline after 60 seconds | Done |
+| Queued dispatch: nearest rider, 30-second offers, capacity | Done |
+| Live tracking over SSE with ETA | Done, with straight-line distance |
+| Signed, idempotent payment webhook | Done, payments are simulated |
+| AI support and delay reasons | Done, within Groq's free limits |
+| Dispatch race tests and simulator | Done |
+| Bonus: batching, surge-aware assignment, rate limiting | Done |
+| Web apps for customer, restaurant, rider and operations | Done |
+| Reassigning an accepted order when its rider goes offline | Not built |
+| Real payments, road-based ETA | Not built |
+
 ## Run
 
 Needs Docker.
@@ -57,6 +75,20 @@ Needs Docker.
    http://localhost:3000/health for status.
 
 MySQL is on port 3307 and Redis on 6380, reachable from this machine only.
+
+## Test logins
+
+Set `DEMO_PASSWORD` in `.env` (12 to 72 characters) before starting. All demo accounts then use that password:
+
+| Role | Sign-in page | Email |
+| --- | --- | --- |
+| Customer | `/login` | `customer@demo.test`, `customer2@demo.test`, `customer3@demo.test` |
+| Restaurant | `/partner/login` | `restaurant1@demo.test` to `restaurant10@demo.test` |
+| Rider | `/rider/login` | `rider1@demo.test` to `rider4@demo.test` |
+| Admin | `/admin/login` | `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env` |
+
+The live site has the same demo accounts. Anyone can also register there as a customer, restaurant or rider, and
+automated tests can get ready-made accounts with tokens from `POST /api/eval/actors`.
 
 ## Develop and test
 
@@ -373,3 +405,20 @@ Admins see every late order of the last 24 hours at `GET /api/admin/delays`.
   keyword rules and fixed sentences in English.
 - The check on AI wording uses patterns for English, Hindi and Hinglish. It covers numbers, status, payment, lateness and
   cancellation, but it cannot understand every possible sentence.
+
+## AI usage log
+
+**While building:** the code, tests and documentation were written with Claude Code, an AI coding assistant, directed by the
+project owner. The owner set the requirements and constraints, approved the plan and each stage, and chose the hosting and scope.
+Commits written with it carry a `Co-Authored-By` line.
+
+| Stage (26 and 27 December 2026) | What AI was used for |
+| --- | --- |
+| Planning | Reviewing the brief and proposing the plan and data model |
+| Backend | Orders, payments, dispatch, tracking, support, tests and simulator |
+| Web apps | Design and code of the four apps |
+| Audit | Checks against the brief, load and crash tests, then fixes for what they found |
+| Documentation and deployment | README, ARCHITECTURE and the Railway setup |
+
+**In the product:** Groq runs `openai/gpt-oss-20b` to choose support tools and `openai/gpt-oss-120b` to word the answers. The
+server supplies the facts and checks the wording. See [Support](#support-and-delay-reasons).
