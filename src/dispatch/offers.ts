@@ -6,7 +6,9 @@ import { AppError } from '../errors.js';
 import { distanceMetres } from '../geo.js';
 import { lockOrder } from '../orders/lock.js';
 import type { OrderRow } from '../orders/lock.js';
+import { notifyOrder } from '../notifications/notify.js';
 import { publishOrderChange, publishRiderOrders } from '../tracking/events.js';
+import type { Location } from '../validation.js';
 import { enqueueDispatch, enqueueExpiry, enqueueRiderFree } from './queue.js';
 import { BATCH_DISTANCE_M } from './surge.js';
 
@@ -59,6 +61,7 @@ export async function createOffer(
   if (result === 'created') {
     await enqueueExpiry(offerId);
     await publishOrderChange(orderId);
+    await notifyOrder(orderId, 'OFFERED', riderId);
   }
   return result;
 }
@@ -135,6 +138,7 @@ export async function acceptOffer(riderId: string, offerId: string) {
     );
   });
   await publishRiderOrders(riderId);
+  await notifyOrder(orderId, 'RIDER_ASSIGNED');
   return { offer_id: offerId, order_id: orderId, status: 'ACCEPTED' as const };
 }
 
@@ -153,6 +157,7 @@ async function searchAgain(offer: { order_id: string; rider_id: string }) {
   await publishOrderChange(offer.order_id);
   await enqueueDispatch([offer.order_id]);
   await enqueueRiderFree(offer.rider_id);
+  await notifyOrder(offer.order_id, 'OFFER_ENDED', offer.rider_id);
 }
 
 export async function rejectOffer(riderId: string, offerId: string) {
@@ -192,4 +197,32 @@ export async function listOffers(riderId: string) {
     [riderId],
   );
   return rows.map(({ offer_id, order_id }) => ({ offer_id: offer_id as string, order_id: order_id as string }));
+}
+
+export type OfferDetails = {
+  offer_id: string; order_id: string; expires_at: string; distance_m: number; shared_trip: boolean; items: number;
+  total: number; pickup: { name: string; address: string; location: Location };
+  delivery: { address: string | null; location: Location }; trip_m: number;
+};
+
+/** What the rider's screen needs to decide on an offer. */
+export async function listOfferDetails(riderId: string): Promise<OfferDetails[]> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT f.id, f.order_id, f.expires_at, f.distance_m, f.batch_id, o.total, o.delivery_address, o.delivery_lat, o.delivery_lng,
+            r.name, r.address, r.lat, r.lng, (SELECT SUM(quantity) FROM order_items i WHERE i.order_id = o.id) AS items
+     FROM rider_offers f JOIN orders o ON o.id = f.order_id JOIN restaurants r ON r.id = o.restaurant_id
+     WHERE f.rider_id = ? AND f.status = 'PENDING' AND f.expires_at > NOW(3) ORDER BY f.created_at, f.id`,
+    [riderId],
+  );
+  return rows.map((r) => {
+    const pickup = { lat: r.lat, lng: r.lng };
+    const delivery = { lat: r.delivery_lat, lng: r.delivery_lng };
+    return {
+      offer_id: r.id, order_id: r.order_id, expires_at: r.expires_at.toISOString(), distance_m: r.distance_m,
+      shared_trip: r.batch_id !== null, items: Number(r.items), total: r.total,
+      pickup: { name: r.name, address: r.address, location: pickup },
+      delivery: { address: r.delivery_address, location: delivery },
+      trip_m: Math.round(distanceMetres(pickup, delivery)),
+    };
+  });
 }

@@ -4,6 +4,7 @@ import type { AuthUser } from '../auth/tokens.js';
 import { pool, withTransaction } from '../db.js';
 import { AppError } from '../errors.js';
 import { travelSeconds } from '../geo.js';
+import { notifyOrder } from '../notifications/notify.js';
 import type { Location } from '../validation.js';
 import { loadOrder } from './queries.js';
 import type { CreateOrderInput, Order } from './schemas.js';
@@ -32,6 +33,7 @@ export async function createOrder(
       ]);
       await insertOrder(conn, user, orderId, input);
     });
+    if (!user.isEval) await notifyOrder(orderId, 'PLACED');
     return { order: await loadOrder(orderId), replayed: false };
   } catch (err) {
     if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err;
@@ -58,6 +60,9 @@ async function insertOrder(conn: PoolConnection, user: AuthUser, orderId: string
   ]);
   const restaurant = restaurants[0];
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found');
+  if (!restaurant.is_open && !user.isEval) {
+    throw new AppError(409, 'RESTAURANT_CLOSED', `${restaurant.name} is closed right now`);
+  }
 
   const lines = await priceItems(conn, user, input);
   const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
@@ -76,6 +81,7 @@ async function insertOrder(conn: PoolConnection, user: AuthUser, orderId: string
       delivery_address: delivery.address,
       delivery_lat: delivery.location.lat,
       delivery_lng: delivery.location.lng,
+      note: input.note ?? null,
       promised_at: new Date(Date.now() + promisedSeconds * 1000),
     },
   ]);
@@ -90,7 +96,7 @@ async function insertOrder(conn: PoolConnection, user: AuthUser, orderId: string
 /** Prices always come from the menu, never from the request. */
 async function priceItems(conn: PoolConnection, user: AuthUser, input: CreateOrderInput) {
   const [menu] = await conn.query<RowDataPacket[]>(
-    'SELECT id, name, price, is_available FROM menu_items WHERE restaurant_id = ? ORDER BY name, id',
+    'SELECT id, name, price, is_available FROM menu_items WHERE restaurant_id = ? AND NOT is_removed ORDER BY name, id',
     [input.restaurant_id],
   );
   let requested = input.items;

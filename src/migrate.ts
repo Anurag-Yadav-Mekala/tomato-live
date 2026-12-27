@@ -39,7 +39,7 @@ if (import.meta.main) {
   const { pool } = await import('./db.js');
   const { redis } = await import('./redis.js');
   const { seedAdmin } = await import('./auth/service.js');
-  const { seedDemo } = await import('./demo.js');
+  const { seedDemo } = await import('./demo/seed.js');
   const applied = await migrate();
   await seedAdmin();
   await seedDemo();

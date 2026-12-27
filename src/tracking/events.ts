@@ -4,7 +4,7 @@ import { logger } from '../logger.js';
 import { redis } from '../redis.js';
 import { loadCarriedOrders } from './route.js';
 
-// Messages carry no data, only "this changed". Readers load the current state themselves,
+// Tracking messages carry no data, only "this changed". Readers load the current state themselves,
 // so a late, repeated or lost message can never show something old as new.
 
 export const orderChannel = (orderId: string) => `order:${orderId}`;
@@ -25,22 +25,23 @@ export async function publishRiderOrders(riderId: string) {
 }
 
 // One Redis connection per process receives everything and passes it on to local listeners.
+type Listener = (message: string) => void;
 let subscriber: Redis | undefined;
-const listeners = new Map<string, Set<() => void>>();
+const listeners = new Map<string, Set<Listener>>();
 
 function getSubscriber(): Redis {
   if (!subscriber) {
     subscriber = new Redis(config.REDIS_URL);
     subscriber.on('error', (err: Error) => logger.error({ err: err.message }, 'subscriber redis error'));
-    subscriber.on('message', (channel: string) => {
-      for (const listener of listeners.get(channel) ?? []) listener();
+    subscriber.on('message', (channel: string, message: string) => {
+      for (const listener of listeners.get(channel) ?? []) listener(message);
     });
   }
   return subscriber;
 }
 
 /** Returns a function that removes the listener. */
-export async function subscribe(channel: string, listener: () => void): Promise<() => void> {
+export async function subscribe(channel: string, listener: Listener): Promise<() => void> {
   const set = listeners.get(channel) ?? new Set();
   listeners.set(channel, set.add(listener));
   const remove = () => {

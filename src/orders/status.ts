@@ -4,6 +4,7 @@ import { withTransaction } from '../db.js';
 import { endBatch } from '../dispatch/offers.js';
 import { enqueueDispatch, enqueueRiderFree } from '../dispatch/queue.js';
 import { AppError } from '../errors.js';
+import { notifyOrder } from '../notifications/notify.js';
 import { publishOrderChange, publishRiderOrders } from '../tracking/events.js';
 import { lockOrder } from './lock.js';
 import type { OrderRow } from './lock.js';
@@ -13,7 +14,7 @@ import { checkTransition } from './transitions.js';
 import type { OrderStatus } from './transitions.js';
 
 export async function changeStatus(user: AuthUser, id: string, to: OrderStatus, reason?: string): Promise<Order> {
-  const { riderId, freedRiderId } = await withTransaction(async (conn) => {
+  const { riderId, freedRiderId, offeredRiderId } = await withTransaction(async (conn) => {
     const order = await lockOrder(conn, id);
     assertParticipant(user, order);
 
@@ -56,13 +57,14 @@ export async function changeStatus(user: AuthUser, id: string, to: OrderStatus, 
         reason: reason ?? null,
       },
     ]);
-    return { riderId: order.rider_id, freedRiderId: freed };
+    return { riderId: order.rider_id, freedRiderId: freed, offeredRiderId: order.rider_id ? undefined : freed };
   });
   // Only after the commit, so the worker always sees the new state.
   await publishOrderChange(id);
   if (riderId) await publishRiderOrders(riderId);
   if (to === 'READY') await enqueueDispatch([id]);
   if (freedRiderId) await enqueueRiderFree(freedRiderId);
+  if (!user.isEval) await notifyOrder(id, to as Exclude<OrderStatus, 'PLACED'>, offeredRiderId ?? undefined);
   return loadOrder(id);
 }
 

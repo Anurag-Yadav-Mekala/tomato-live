@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { documentRoute } from '../openapi.js';
 import { limitByIp, limitLogin } from '../rate-limit.js';
-import { loginSchema, registerSchema, sessionSchema, userSchema } from './schemas.js';
-import { getUser, login, register } from './service.js';
+import { loginSchema, registerSchema, sessionSchema, updateUserSchema, userSchema } from './schemas.js';
+import { getUser, login, register, updateUser } from './service.js';
 import { currentUser, requireAuth } from './tokens.js';
 
 export const authRouter = Router();
@@ -28,11 +28,11 @@ documentRoute({
   summary: 'Get a token for an existing account',
   body: loginSchema,
   response: sessionSchema,
-  errors: { 401: 'The email or password is wrong' },
+  errors: { 401: 'The email or password is wrong', 403: 'The account has another role than the one sent' },
 });
 authRouter.post('/login', limitLogin, async (req, res) => {
-  const { email, password } = loginSchema.parse(req.body);
-  res.json(await login(email, password));
+  const { email, password, role } = loginSchema.parse(req.body);
+  res.json(await login(email, password, role));
 });
 
 documentRoute({
@@ -45,4 +45,17 @@ documentRoute({
 });
 authRouter.get('/me', requireAuth(), async (_req, res) => {
   res.json(await getUser(currentUser(res).id));
+});
+
+documentRoute({
+  method: 'patch',
+  path: '/api/auth/me',
+  tag: 'Auth',
+  summary: 'Change your name or phone number',
+  auth: true,
+  body: updateUserSchema,
+  response: userSchema,
+});
+authRouter.patch('/me', requireAuth(), async (req, res) => {
+  res.json(await updateUser(currentUser(res).id, updateUserSchema.parse(req.body)));
 });

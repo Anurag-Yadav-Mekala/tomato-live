@@ -6,13 +6,23 @@ import { buildTracking, loadTrackedOrder } from './snapshot.js';
 import type { TrackedOrder } from './snapshot.js';
 
 /** Clients reconnect after this long, which also checks their token again. */
-const MAX_STREAM_MS = 60 * 60_000;
+export const MAX_STREAM_MS = 60 * 60_000;
 
-const openStreams = new Set<() => void>();
+/** Every open event stream, including the notification streams. */
+export const openStreams = new Set<() => void>();
 
 /** Ends every stream, so the server can shut down. Clients reconnect on their own. */
 export function closeAllStreams() {
   for (const close of openStreams) close();
+}
+
+export function startEvents(res: Response) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no', // tells proxies not to hold messages back
+  });
+  res.write('retry: 3000\n\n');
 }
 
 /**
@@ -85,12 +95,7 @@ export async function streamTracking(res: Response, orderId: string) {
   }
   if (closed) return;
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    'X-Accel-Buffering': 'no', // tells proxies not to hold messages back
-  });
-  res.write('retry: 3000\n\n');
+  startEvents(res);
 
   // The heartbeat keeps the connection open, notices riders going offline and covers lost messages.
   const heartbeat = setInterval(() => {

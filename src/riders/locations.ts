@@ -3,9 +3,12 @@ import { redis } from '../redis.js';
 import { riderChannel } from '../tracking/events.js';
 import type { Location } from '../validation.js';
 
-// Two keys hold every rider: the latest position, and when it was received (epoch ms).
-// Both are overwritten in place, so nothing grows with the number of pings.
-const GEO_KEY = 'riders:geo';
+// Positions, and when each was received (epoch ms). They are overwritten in place, so nothing
+// grows with the number of pings. Evaluation riders have their own map, so a test order can never
+// be offered to a real or demo rider, or the other way round.
+const EVAL_GEO_KEY = 'riders:geo';
+const LIVE_GEO_KEY = 'riders:geo:live';
+const geoKey = (isEval: boolean) => (isEval ? EVAL_GEO_KEY : LIVE_GEO_KEY);
 const SEEN_KEY = 'riders:seen';
 
 /** How long an offline rider's last position is kept, so tracking can show it as stale. */
@@ -14,12 +17,12 @@ const KEEP_POSITION_MS = 10 * 60_000;
 const onlineSince = () => Date.now() - config.RIDER_OFFLINE_SECONDS * 1000;
 
 /** Saves positions and last-seen times in one atomic step, and tells anyone tracking these riders. */
-export async function recordLocations(pings: { riderId: string; location: Location }[]) {
+export async function recordLocations(pings: { riderId: string; location: Location }[], isEval = true) {
   if (pings.length === 0) return;
   const now = Date.now();
   const transaction = redis
     .multi()
-    .geoadd(GEO_KEY, ...pings.flatMap(({ riderId, location }) => [location.lng, location.lat, riderId]))
+    .geoadd(geoKey(isEval), ...pings.flatMap(({ riderId, location }) => [location.lng, location.lat, riderId]))
     .zadd(SEEN_KEY, ...pings.flatMap(({ riderId }) => [now, riderId]));
   for (const { riderId } of pings) transaction.publish(riderChannel(riderId), '');
   const results = await transaction.exec();
@@ -29,10 +32,10 @@ export async function recordLocations(pings: { riderId: string; location: Locati
 
 export type NearbyRider = { riderId: string; distanceM: number };
 
-/** Online riders within the radius, nearest first. */
-export async function findNearbyRiders(centre: Location, radiusM: number): Promise<NearbyRider[]> {
+/** Online riders of one group within the radius, nearest first. */
+export async function findNearbyRiders(centre: Location, radiusM: number, isEval = true): Promise<NearbyRider[]> {
   const found = (await redis.geosearch(
-    GEO_KEY, 'FROMLONLAT', centre.lng, centre.lat, 'BYRADIUS', radiusM, 'm', 'ASC', 'WITHDIST',
+    geoKey(isEval), 'FROMLONLAT', centre.lng, centre.lat, 'BYRADIUS', radiusM, 'm', 'ASC', 'WITHDIST',
   )) as [string, string][];
   if (found.length === 0) return [];
   const seen = await redis.zmscore(SEEN_KEY, ...found.map(([id]) => id));
@@ -42,7 +45,14 @@ export async function findNearbyRiders(centre: Location, radiusM: number): Promi
     .map(([riderId, distance]) => ({ riderId, distanceM: Number(distance) }));
 }
 
-export const countOnlineRiders = () => redis.zcount(SEEN_KEY, `(${onlineSince()}`, '+inf');
+/** Counts both groups, or only the one asked for. */
+export async function countOnlineRiders(source?: 'live' | 'test'): Promise<number> {
+  if (!source) return redis.zcount(SEEN_KEY, `(${onlineSince()}`, '+inf');
+  const online = await redis.zrange(SEEN_KEY, `(${onlineSince()}`, '+inf', 'BYSCORE');
+  if (online.length === 0) return 0;
+  const inGroup = await redis.zmscore(geoKey(source === 'test'), ...online);
+  return inGroup.filter((score) => score !== null).length;
+}
 
 /** The riders seen most recently who are still online. */
 export const onlineRiderIds = (limit: number) =>
@@ -54,13 +64,14 @@ export type RiderPosition = { location: Location; lastSeen: Date; online: boolea
 export async function getPositions(riderIds: string[]): Promise<Map<string, RiderPosition>> {
   const result = new Map<string, RiderPosition>();
   if (riderIds.length === 0) return result;
-  const [positions, seen] = await Promise.all([
-    redis.geopos(GEO_KEY, ...riderIds),
+  const [evalPositions, livePositions, seen] = await Promise.all([
+    redis.geopos(EVAL_GEO_KEY, ...riderIds),
+    redis.geopos(LIVE_GEO_KEY, ...riderIds),
     redis.zmscore(SEEN_KEY, ...riderIds),
   ]);
   const since = onlineSince();
   riderIds.forEach((id, i) => {
-    const position = positions[i];
+    const position = evalPositions[i] ?? livePositions[i];
     const seenAt = Number(seen[i] ?? 0);
     if (!position || !seenAt) return;
     result.set(id, {
@@ -75,14 +86,20 @@ export async function getPositions(riderIds: string[]): Promise<Map<string, Ride
 
 // A script, so a rider who pings during the cleanup is not removed by mistake.
 const PURGE_SCRIPT = `
-  local ids = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 1000)
+  local ids = redis.call('ZRANGEBYSCORE', KEYS[3], '-inf', ARGV[1], 'LIMIT', 0, 1000)
   if #ids > 0 then
     redis.call('ZREM', KEYS[1], unpack(ids))
     redis.call('ZREM', KEYS[2], unpack(ids))
+    redis.call('ZREM', KEYS[3], unpack(ids))
   end
   return #ids`;
 
 /** Forgets riders who have been silent for a long time. Returns how many were removed. */
 export async function purgeOldPositions(): Promise<number> {
-  return Number(await redis.eval(PURGE_SCRIPT, 2, GEO_KEY, SEEN_KEY, Date.now() - KEEP_POSITION_MS));
+  return Number(await redis.eval(PURGE_SCRIPT, 3, EVAL_GEO_KEY, LIVE_GEO_KEY, SEEN_KEY, Date.now() - KEEP_POSITION_MS));
+}
+
+/** Takes a rider off the map now. The next ping puts them back. */
+export async function forgetPosition(riderId: string) {
+  await redis.multi().zrem(EVAL_GEO_KEY, riderId).zrem(LIVE_GEO_KEY, riderId).zrem(SEEN_KEY, riderId).exec();
 }

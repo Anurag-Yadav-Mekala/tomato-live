@@ -10,16 +10,19 @@ const SURGE_AREA_M = 3_000;
 /** A quiet area with one or two waiting orders is not a surge. */
 const MIN_WAITING = 3;
 
-/** READY orders without a rider whose restaurant is in the square around a point, oldest first. */
-export async function waitingOrdersNear(centre: Location, radiusM: number, limit: number): Promise<string[]> {
+/**
+ * READY orders without a rider whose restaurant is in the square around a point, oldest first.
+ * An order belongs to the evaluation group when its customer does.
+ */
+export async function waitingOrdersNear(centre: Location, radiusM: number, limit: number, isEval: boolean): Promise<string[]> {
   const dLat = radiusM / METRES_PER_DEGREE;
   const dLng = dLat / Math.cos((centre.lat * Math.PI) / 180);
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT o.id FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+    `SELECT o.id FROM orders o JOIN restaurants r ON r.id = o.restaurant_id JOIN users c ON c.id = o.customer_id
      WHERE o.status = 'READY' AND o.dispatch_status = 'SEARCHING'
-       AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ?
+       AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ? AND c.is_eval = ?
      ORDER BY o.ready_at, o.id LIMIT ?`,
-    [centre.lat - dLat, centre.lat + dLat, centre.lng - dLng, centre.lng + dLng, limit],
+    [centre.lat - dLat, centre.lat + dLat, centre.lng - dLng, centre.lng + dLng, isEval, limit],
   );
   return rows.map((r) => r.id as string);
 }
@@ -37,10 +40,10 @@ async function freeSlots(riderIds: string[]): Promise<number> {
  * A surge is when more orders wait around a restaurant than nearby riders have free slots.
  * Returns the waiting orders, oldest first, or null when there is no surge.
  */
-export async function findSurge(centre: Location): Promise<string[] | null> {
-  const waiting = await waitingOrdersNear(centre, SURGE_AREA_M, 50);
+export async function findSurge(centre: Location, isEval: boolean): Promise<string[] | null> {
+  const waiting = await waitingOrdersNear(centre, SURGE_AREA_M, 50, isEval);
   if (waiting.length < MIN_WAITING) return null;
-  const riders = await findNearbyRiders(centre, SURGE_AREA_M);
+  const riders = await findNearbyRiders(centre, SURGE_AREA_M, isEval);
   return waiting.length > (await freeSlots(riders.map((r) => r.riderId))) ? waiting : null;
 }
 
@@ -52,6 +55,7 @@ export async function findCompanion(orderId: string): Promise<string | null> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT w.id, w.delivery_lat AS lat, w.delivery_lng AS lng, o.delivery_lat, o.delivery_lng
      FROM orders o JOIN orders w ON w.restaurant_id = o.restaurant_id AND w.id <> o.id
+     JOIN users oc ON oc.id = o.customer_id JOIN users wc ON wc.id = w.customer_id AND wc.is_eval = oc.is_eval
      WHERE o.id = ? AND w.status = 'READY' AND w.dispatch_status = 'SEARCHING'
      ORDER BY w.ready_at, w.id LIMIT 20`,
     [orderId],

@@ -19,6 +19,7 @@ export const createOrderSchema = registry.register(
       .object({ address: z.string().trim().min(1).max(255).optional(), location: locationSchema })
       .optional()
       .meta({ description: "Defaults to the customer's saved address." }),
+    note: z.string().trim().min(1).max(255).optional().meta({ description: 'Instructions for the restaurant and rider' }),
   }),
 );
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
@@ -35,10 +36,15 @@ export const changeStatusSchema = z.object({
 
 export const listOrdersQuery = z.object({
   status: z.enum(orderStatuses).optional(),
+  scope: z.enum(['active', 'past']).optional().meta({ description: 'Unfinished or finished orders' }),
+  before: z.iso.datetime().optional().meta({ description: 'Only orders created before this time, to load the next page' }),
+  source: z.enum(['live', 'test']).optional().meta({ description: 'Leave evaluation orders out, or show only them' }),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
 const timestamp = z.iso.datetime();
+
+const contact = z.object({ name: z.string(), phone: z.string().nullable().meta({ description: 'Only while the order is active' }) });
 
 export const orderSummarySchema = registry.register(
   'OrderSummary',
@@ -61,8 +67,13 @@ export const orderSummarySchema = registry.register(
     ),
     pickup: z.object({ name: z.string(), address: z.string(), location: locationSchema }),
     delivery: z.object({ address: z.string().nullable(), location: locationSchema }),
+    note: z.string().nullable(),
+    customer: contact,
+    restaurant: contact,
+    rider: contact.extend({ vehicle_type: z.string().nullable(), vehicle_number: z.string().nullable() }).nullable(),
     version: z.number().int().meta({ description: 'Goes up on every change' }),
     promised_at: timestamp.meta({ description: 'The order is late after this time' }),
+    accepted_at: timestamp.nullable(),
     ready_at: timestamp.nullable(),
     created_at: timestamp,
     updated_at: timestamp,

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool, withTransaction } from '../db.js';
 import { AppError } from '../errors.js';
 import { lockOrder } from '../orders/lock.js';
+import { notifyOrder } from '../notifications/notify.js';
 import { publishOrderChange } from '../tracking/events.js';
 import { idSchema } from '../validation.js';
 
@@ -46,6 +47,7 @@ export async function applyPayment(event: PaymentEvent): Promise<PaymentResult> 
       return { duplicate: false, payment_status: paymentStatus } as const;
     });
     await publishOrderChange(orderId);
+    await notifyOrder(orderId, 'PAID');
     return result;
   } catch (err) {
     if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err;

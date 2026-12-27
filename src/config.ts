@@ -18,9 +18,13 @@ const schema = z.object({
   REDIS_URL: z.string().default('redis://127.0.0.1:6380/0'),
   JWT_SECRET: z.string().min(32),
   JWT_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
-  // Optional. When both are set, `migrate` creates this admin if it does not exist.
+  // Optional. When both are set, `migrate` creates this admin if it does not exist. There is no
+  // other way to create one.
   ADMIN_EMAIL: z.email().optional(),
   ADMIN_PASSWORD: z.string().min(12).max(72).optional(),
+  // Optional. The second admin, created the same way.
+  ADMIN2_EMAIL: z.email().optional(),
+  ADMIN2_PASSWORD: z.string().min(12).max(72).optional(),
   WEBHOOK_SECRET: z.string().min(16),
   WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().positive().default(300),
   // Where the mock payment provider sends its events. Defaults to this API.

@@ -2,13 +2,22 @@ import { Router } from 'express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { currentUser, requireAuth } from '../auth/tokens.js';
-import { acceptOffer, listOffers, rejectOffer } from '../dispatch/offers.js';
+import { acceptOffer, listOfferDetails, listOffers, rejectOffer } from '../dispatch/offers.js';
 import { AppError } from '../errors.js';
 import { documentRoute } from '../openapi.js';
 import { idSchema, locationSchema, parseId } from '../validation.js';
 import { loadCarriedOrders, planRoute } from '../tracking/route.js';
 import { getPositions, recordLocations } from './locations.js';
-import { getRider, listRiders, riderSchema } from './service.js';
+import {
+  getRider,
+  goOffline,
+  listRiders,
+  riderSchema,
+  riderSummary,
+  riderSummarySchema,
+  updateRider,
+  updateRiderSchema,
+} from './service.js';
 
 export const riderRouter = Router();
 
@@ -35,7 +44,7 @@ documentRoute({
 // No MySQL here: the token already proves who the rider is, and this is the busiest route.
 riderRouter.post('/:id/location', requireAuth('rider'), async (req, res) => {
   const riderId = ownRiderId(req.params.id, res);
-  await recordLocations([{ riderId, location: locationSchema.parse(req.body) }]);
+  await recordLocations([{ riderId, location: locationSchema.parse(req.body) }], currentUser(res).isEval);
   res.json({ online: true });
 });
 
@@ -78,6 +87,79 @@ documentRoute({
 });
 riderRouter.get('/:id/offers', requireAuth('rider'), async (req, res) => {
   res.json({ offers: await listOffers(ownRiderId(req.params.id, res)) });
+});
+
+const place = z.object({ address: z.string().nullable(), location: locationSchema });
+documentRoute({
+  method: 'get',
+  path: '/api/riders/{id}/offers/details',
+  tag: 'Dispatch',
+  summary: 'Your open offers with everything needed to decide',
+  auth: true,
+  params,
+  response: z.object({
+    offers: z.array(
+      z.object({
+        offer_id: idSchema,
+        order_id: idSchema,
+        expires_at: z.iso.datetime(),
+        distance_m: z.number().int().meta({ description: 'From you to the restaurant, in a straight line' }),
+        trip_m: z.number().int().meta({ description: 'From the restaurant to the customer, in a straight line' }),
+        shared_trip: z.boolean(),
+        items: z.number().int(),
+        total: z.number().int(),
+        pickup: place.extend({ name: z.string() }),
+        delivery: place,
+      }),
+    ),
+    server_time: z.iso.datetime().meta({ description: 'For a countdown that does not depend on the device clock' }),
+  }),
+});
+riderRouter.get('/:id/offers/details', requireAuth('rider'), async (req, res) => {
+  const offers = await listOfferDetails(ownRiderId(req.params.id, res));
+  res.json({ offers, server_time: new Date().toISOString() });
+});
+
+documentRoute({
+  method: 'patch',
+  path: '/api/riders/{id}',
+  tag: 'Riders',
+  summary: 'Change your capacity or vehicle',
+  auth: true,
+  params,
+  body: updateRiderSchema,
+  response: riderSchema,
+  errors: { 409: 'You hold more orders than the new capacity' },
+});
+riderRouter.patch('/:id', requireAuth('rider'), async (req, res) => {
+  res.json(await updateRider(ownRiderId(req.params.id, res), updateRiderSchema.parse(req.body)));
+});
+
+documentRoute({
+  method: 'post',
+  path: '/api/riders/{id}/offline',
+  tag: 'Riders',
+  summary: 'Go offline now and decline any open offers',
+  auth: true,
+  params,
+  response: riderSchema,
+  errors: { 409: 'You still have deliveries' },
+});
+riderRouter.post('/:id/offline', requireAuth('rider'), async (req, res) => {
+  res.json(await goOffline(ownRiderId(req.params.id, res)));
+});
+
+documentRoute({
+  method: 'get',
+  path: '/api/riders/{id}/summary',
+  tag: 'Riders',
+  summary: 'Your deliveries and offers of the last days',
+  auth: true,
+  params,
+  response: riderSummarySchema,
+});
+riderRouter.get('/:id/summary', requireAuth('rider'), async (req, res) => {
+  res.json(await riderSummary(ownRiderId(req.params.id, res)));
 });
 
 const offerParams = z.object({ id: idSchema, offerId: idSchema });

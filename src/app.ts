@@ -1,13 +1,18 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
+import { addressRouter } from './account/addresses.js';
 import { adminRouter } from './admin/routes.js';
 import { authRouter } from './auth/routes.js';
 import { config } from './config.js';
 import { errorHandler, notFoundHandler } from './errors.js';
 import { evalRouter } from './eval/routes.js';
 import { healthRouter } from './health.js';
+import { measure } from './metrics.js';
+import { notificationRouter } from './notifications/routes.js';
 import { buildOpenApiDocument } from './openapi.js';
 import { orderRouter } from './orders/routes.js';
 import { paymentRouter, webhookRouter } from './payments/routes.js';
@@ -15,6 +20,11 @@ import { restaurantRouter } from './restaurants/routes.js';
 import { riderRouter } from './riders/routes.js';
 import { supportRouter } from './support/routes.js';
 import { trackingRouter } from './tracking/routes.js';
+
+/** The page names the current asset files, so browsers must always check for a newer one. */
+function noCacheForPages(res: ServerResponse, path: string) {
+  if (path.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+}
 
 export function createApp() {
   const app = express();
@@ -26,6 +36,7 @@ export function createApp() {
     res.setHeader('X-Request-Id', res.locals.requestId);
     next();
   });
+  app.use(measure);
   // Before the JSON parser, because signatures cover the exact bytes received.
   app.use('/api/payments/webhook', webhookRouter);
   app.use(express.json({ limit: '100kb' }));
@@ -37,6 +48,8 @@ export function createApp() {
   app.use('/api/orders', trackingRouter);
   app.use('/api/payments', paymentRouter);
   app.use('/api/riders', riderRouter);
+  app.use('/api/addresses', addressRouter);
+  app.use('/api/notifications', notificationRouter);
   app.use('/api/support', supportRouter);
   app.use('/api/admin', adminRouter);
   if (config.EVAL_MODE) app.use('/api/eval', evalRouter());
@@ -48,7 +61,14 @@ export function createApp() {
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(document));
 
   // The web app, when it has been built. The API works the same without it.
-  app.use(express.static(fileURLToPath(new URL('../web/dist', import.meta.url))));
+  const web = fileURLToPath(new URL('../web/dist', import.meta.url));
+  app.use('/assets', express.static(`${web}/assets`, { immutable: true, maxAge: '1y' })); // names contain a hash
+  app.use(express.static(web, { maxAge: '1h', setHeaders: noCacheForPages }));
+  // Pages such as /partner/login are drawn in the browser, so they all get the same file.
+  app.get(/^\/(?!api\/|docs|health|assets\/|food\/)[^.]*$/, (req, res, next) => {
+    if (!req.accepts('html') || !existsSync(`${web}/index.html`)) return next();
+    res.sendFile('index.html', { root: web, headers: { 'Cache-Control': 'no-cache' } });
+  });
 
   app.use(notFoundHandler);
   app.use(errorHandler);

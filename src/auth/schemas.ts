@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { registry } from '../openapi.js';
-import { locationSchema } from '../validation.js';
+import { cuisinesSchema, locationSchema, phoneSchema, vehicleNumberSchema, vehicleTypes } from '../validation.js';
 import { roles } from './tokens.js';
 
 const account = {
   name: z.string().trim().min(1).max(120),
+  phone: phoneSchema.optional(),
   email: z.email().max(190).toLowerCase(),
   // bcrypt ignores everything after 72 bytes, so longer passwords are refused.
   password: z
@@ -29,14 +30,30 @@ export const registerSchema = registry.register(
       ...account,
       address,
       location: locationSchema,
+      owner_name: z.string().trim().min(1).max(120).optional(),
+      cuisines: cuisinesSchema.default([]),
       prep_minutes: z.number().int().min(1).max(120).default(15),
     }),
-    z.object({ role: z.literal('rider'), ...account }),
+    z.object({
+      role: z.literal('rider'),
+      ...account,
+      vehicle_type: z.enum(vehicleTypes).optional(),
+      vehicle_number: vehicleNumberSchema.optional(),
+    }),
   ]),
 );
 export type RegisterInput = z.infer<typeof registerSchema>;
 
-export const loginSchema = z.object({ email: account.email, password: z.string().min(1) });
+export const loginSchema = z.object({
+  email: account.email,
+  password: z.string().min(1),
+  role: z.enum(roles).optional().meta({ description: 'The sign-in page used. An account with another role is refused.' }),
+});
+
+export const updateUserSchema = z
+  .object({ name: account.name, phone: phoneSchema })
+  .partial()
+  .refine((body) => Object.keys(body).length > 0, 'Send at least one field to change');
 
 export const userSchema = registry.register(
   'User',
@@ -45,6 +62,7 @@ export const userSchema = registry.register(
     role: z.enum(roles),
     name: z.string(),
     email: z.string().nullable(),
+    phone: z.string().nullable(),
   }),
 );
 export type User = z.infer<typeof userSchema>;
