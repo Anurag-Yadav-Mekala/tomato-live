@@ -1,0 +1,91 @@
+export type Role = 'customer' | 'restaurant' | 'rider' | 'admin';
+export type Point = { lat: number; lng: number };
+export type User = { id: string; role: Role; name: string; email: string | null; phone: string | null };
+export type Session = { token: string; user: User };
+
+export type OrderStatus = 'PLACED' | 'ACCEPTED' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED';
+type Contact = { name: string; phone: string | null };
+export type Order = {
+  id: string;
+  status: OrderStatus;
+  total: number;
+  payment_status: 'PENDING' | 'PAID' | 'REFUNDED';
+  dispatch_status: 'NONE' | 'SEARCHING' | 'OFFERED' | 'ASSIGNED';
+  restaurant_id: string;
+  rider_id: string | null;
+  items: { menu_item_id: string; name: string; unit_price: number; quantity: number }[];
+  pickup: { name: string; address: string; location: Point };
+  delivery: { address: string | null; location: Point };
+  note: string | null;
+  customer: Contact;
+  restaurant: Contact;
+  rider: (Contact & { vehicle_type: string | null; vehicle_number: string | null }) | null;
+  promised_at: string;
+  accepted_at: string | null;
+  ready_at: string | null;
+  created_at: string;
+  updated_at: string;
+  /** Only when a single order is loaded. */
+  history?: { from: string | null; to: OrderStatus; by: Role; reason: string | null; at: string }[];
+};
+export type Restaurant = {
+  id: string;
+  name: string;
+  address: string;
+  location: Point;
+  prep_minutes: number;
+  description: string | null;
+  cuisines: string[];
+  image: string | null;
+  is_open: boolean;
+  vegetarian: boolean;
+  item_count: number;
+  price_from: number | null;
+  delivery_minutes: number | null;
+  matching_items: string[];
+};
+export type RestaurantProfile = Restaurant & { owner_name: string | null; phone: string | null };
+export type MenuItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  is_available: boolean;
+  category: string;
+  is_veg: boolean | null;
+  image: string | null;
+};
+export type Address = { id: string; label: string; address: string; location: Point };
+export type Tracking = {
+  type: 'snapshot' | 'status' | 'location';
+  status: OrderStatus;
+  dispatch_status: Order['dispatch_status'];
+  version: number;
+  rider_id: string | null;
+  rider_online: boolean | null;
+  rider_location: Point | null;
+  rider_last_seen: string | null;
+  eta_seconds: number | null;
+  eta_unavailable_reason: 'ORDER_FINISHED' | 'FOOD_NOT_READY' | 'FINDING_RIDER' | 'RIDER_OFFLINE' | null;
+  deliveries_before_yours: number | null;
+  promised_at: string;
+  updated_at: string;
+};
+export type Rider = {
+  id: string;
+  name: string;
+  phone: string | null;
+  vehicle_type: 'bicycle' | 'scooter' | 'motorcycle' | null;
+  vehicle_number: string | null;
+  is_test: boolean;
+  capacity: number;
+  active_orders: number;
+  reserved_slots: number;
+  online: boolean;
+  location: Point | null;
+  last_seen: string | null;
+};
+export type Stop = { type: 'pickup' | 'delivery'; order_id: string; location: Point; seconds: number };
+export type OrderEvent =
+  | 'PLACED' | 'PAID' | 'ACCEPTED' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED' | 'OFFERED' | 'OFFER_ENDED' | 'RIDER_ASSIGNED';
+export type Notification = { event: OrderEvent; order_id: string; restaurant_name: string; at: string };
