@@ -6,6 +6,8 @@ import { findNearbyRiders, getPositions } from '../riders/locations.js';
 import type { NearbyRider } from '../riders/locations.js';
 import type { Location } from '../validation.js';
 import { createOffer, expireOffer } from './offers.js';
+import { ORDER_POOL, riderPool } from './pools.js';
+import type { Pool } from './pools.js';
 import { enqueueDispatch } from './queue.js';
 import { findCompanion, findSurge, waitingOrdersNear } from './surge.js';
 
@@ -48,7 +50,7 @@ async function offerToFirst(orderId: string, riders: NearbyRider[]): Promise<'do
 export async function dispatchOrder(orderId: string): Promise<void> {
   const pickup = await loadPickup(orderId);
   if (!pickup) return;
-  const surge = await findSurge(pickup.location, pickup.isEval);
+  const surge = await findSurge(pickup.location, pickup.pool);
   const radii = surge ? [...config.DISPATCH_RADII_M, config.SURGE_RADIUS_M] : config.DISPATCH_RADII_M;
   for (const id of surge?.slice(0, SURGE_FIRST) ?? []) {
     if (id === orderId) break; // nobody else has waited longer
@@ -69,16 +71,16 @@ export async function dispatchOrder(orderId: string): Promise<void> {
   );
 }
 
-type Pickup = { location: Location; isEval: boolean };
+type Pickup = { location: Location; pool: Pool };
 
 async function loadPickup(orderId: string): Promise<Pickup | null> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT r.lat, r.lng, c.is_eval FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
-     JOIN users c ON c.id = o.customer_id
+    `SELECT r.lat, r.lng, ${ORDER_POOL} AS pool FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+     JOIN users c ON c.id = o.customer_id JOIN users ru ON ru.id = r.id
      WHERE o.id = ? AND o.status = 'READY' AND o.dispatch_status = 'SEARCHING'`,
     [orderId],
   );
-  return rows[0] ? { location: { lat: rows[0].lat, lng: rows[0].lng }, isEval: Boolean(rows[0].is_eval) } : null;
+  return rows[0] ? { location: { lat: rows[0].lat, lng: rows[0].lng }, pool: rows[0].pool } : null;
 }
 
 /**
@@ -99,7 +101,7 @@ async function offerOrder(orderId: string, radii: number[]): Promise<boolean> {
 
   let nearby: NearbyRider[] = [];
   for (const radius of radii) {
-    nearby = await findNearbyRiders(pickup.location, radius, pickup.isEval);
+    nearby = await findNearbyRiders(pickup.location, radius, pickup.pool);
     const fresh = nearby.filter((r) => !tried.has(r.riderId));
     if ((await offerToFirst(orderId, fresh)) === 'done') return true;
   }
@@ -114,9 +116,8 @@ async function offerOrder(orderId: string, radii: number[]): Promise<boolean> {
 export async function dispatchNearRider(riderId: string): Promise<void> {
   const position = (await getPositions([riderId])).get(riderId);
   if (!position?.online) return;
-  const [rows] = await pool.query<RowDataPacket[]>('SELECT is_eval FROM users WHERE id = ?', [riderId]);
-  const isEval = Boolean(rows[0]?.is_eval);
-  const waiting = await waitingOrdersNear(position.location, Math.max(...config.DISPATCH_RADII_M), 10, isEval);
+  const reach = Math.max(...config.DISPATCH_RADII_M);
+  const waiting = await waitingOrdersNear(position.location, reach, 10, await riderPool(riderId));
   if (waiting.length > 0) await enqueueDispatch(waiting);
 }
 

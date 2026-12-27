@@ -28,6 +28,15 @@ export type Order = {
   /** Only when a single order is loaded. */
   history?: { from: string | null; to: OrderStatus; by: Role; reason: string | null; at: string }[];
 };
+export type SupportAnswer = {
+  answer: string;
+  order_id: string | null;
+  status: OrderStatus | null;
+  tool_calls: { name: string; order_id: string }[];
+  conversation_id: string;
+  options: { order_id: string; label: string; status: OrderStatus }[];
+  suggestions: string[];
+};
 export type Restaurant = {
   id: string;
   name: string;
@@ -66,7 +75,8 @@ export type Tracking = {
   rider_location: Point | null;
   rider_last_seen: string | null;
   eta_seconds: number | null;
-  eta_unavailable_reason: 'ORDER_FINISHED' | 'FOOD_NOT_READY' | 'FINDING_RIDER' | 'RIDER_OFFLINE' | null;
+  eta_basis: 'route' | 'plan' | null;
+  eta_unavailable_reason: 'ORDER_FINISHED' | 'RIDER_OFFLINE' | null;
   deliveries_before_yours: number | null;
   promised_at: string;
   updated_at: string;

@@ -10,7 +10,8 @@ const delivery = north(3000);
 const rider = (metres: number, online = true) => ({ location: north(metres), online });
 // 1 km x 1.3 at 25 km/h
 const secondsPerKm = 187.2;
-const eta = (input: Omit<EtaInput, 'id' | 'others'>, others: CarriedOrder[] = []) => estimateEta({ id: 'mine', others, ...input });
+const eta = (input: Omit<EtaInput, 'id' | 'others' | 'promisedIn'>, others: CarriedOrder[] = [], promisedIn = 0) =>
+  estimateEta({ id: 'mine', others, promisedIn, ...input });
 
 it('counts both legs before pickup and one after', () => {
   const before = eta({ status: 'READY', pickup, delivery, rider: rider(-1000) });
@@ -23,10 +24,17 @@ it('counts both legs before pickup and one after', () => {
 it('gives a reason instead of a guess', () => {
   const reason = (status: 'PLACED' | 'ACCEPTED' | 'READY' | 'PICKED_UP' | 'DELIVERED', r: ReturnType<typeof rider> | null) =>
     eta({ status, pickup, delivery, rider: r });
-  expect(reason('PLACED', null)).toMatchObject({ seconds: null, reason: 'FOOD_NOT_READY' });
-  expect(reason('READY', null)).toMatchObject({ seconds: null, reason: 'FINDING_RIDER' });
   expect(reason('PICKED_UP', rider(0, false))).toMatchObject({ seconds: null, reason: 'RIDER_OFFLINE' });
   expect(reason('DELIVERED', rider(0))).toMatchObject({ seconds: null, reason: 'ORDER_FINISHED' });
+});
+
+it('uses the promised time until there is a rider, but never less than what is left to do', () => {
+  const plan = (status: 'PLACED' | 'ACCEPTED' | 'READY', promisedIn: number) =>
+    eta({ status, pickup, delivery, rider: null }, [], promisedIn);
+  expect(plan('ACCEPTED', 1800)).toEqual({ seconds: 1800, deliveriesBefore: null, basis: 'plan', reason: null });
+  // 9 minutes to find a rider and collect, plus a 3 km ride.
+  const least = Math.round(540 + 3 * secondsPerKm);
+  for (const late of [100, -900]) expect(Math.abs(plan('READY', late).seconds! - least)).toBeLessThan(5);
 });
 
 it('collects both orders, then delivers the nearer one first', () => {

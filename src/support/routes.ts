@@ -12,8 +12,9 @@ documentRoute({
   tag: 'Support',
   summary: 'Ask about an order, such as "where is my order?" or "why is it late?"',
   description:
-    'Groq chooses one read-only tool. The server runs it, checks that the order is yours and writes the answer from ' +
-    'its data, so a status is never invented. If Groq is unavailable, keyword rules choose the tool instead.',
+    'Understands English, Hindi and Hinglish, and follow-up questions when you send back `conversation_id`. The AI ' +
+    'chooses read-only tools, the server runs them on your own orders, and the AI words the answer. The server checks ' +
+    'that wording against the facts and uses its own sentences if anything does not match, or if the AI is unavailable.',
   auth: true,
   body: askSchema,
   response: answerSchema,

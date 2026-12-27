@@ -12,12 +12,13 @@ const claimsSchema = z.object({
   sub: z.uuid(),
   role: z.enum(roles),
   eval: z.boolean().optional(),
+  demo: z.boolean().optional(),
 });
 
-export type AuthUser = { id: string; role: Role; isEval: boolean };
+export type AuthUser = { id: string; role: Role; isEval: boolean; isDemo?: boolean };
 
 export function signToken(user: AuthUser): string {
-  return jwt.sign({ role: user.role, ...(user.isEval && { eval: true }) }, config.JWT_SECRET, {
+  return jwt.sign({ role: user.role, ...(user.isEval ? { eval: true } : { demo: user.isDemo ?? false }) }, config.JWT_SECRET, {
     algorithm: 'HS256',
     subject: user.id,
     expiresIn: config.JWT_TTL_SECONDS,
@@ -30,7 +31,8 @@ export function verifyToken(token: string): AuthUser {
     const isEval = claims.eval === true;
     // Eval tokens only work while evaluation is on, and never as an admin.
     if (isEval && (!config.EVAL_MODE || claims.role === 'admin')) throw new Error('eval token refused');
-    return { id: claims.sub, role: claims.role, isEval };
+    // A login from before demo accounts were marked counts as one, which keeps it away from tests.
+    return { id: claims.sub, role: claims.role, isEval, isDemo: !isEval && (claims.demo ?? true) };
   } catch {
     throw new AppError(401, 'UNAUTHORIZED', 'The token is invalid or expired');
   }

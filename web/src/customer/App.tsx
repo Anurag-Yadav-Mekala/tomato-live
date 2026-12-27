@@ -8,6 +8,7 @@ import { Empty, usePolling } from '../shared/ui';
 import { AccountPage } from './Account';
 import { AddressMenu, AddressProvider } from './addresses';
 import { cartCount, useCart } from './cart';
+import { Chat } from './Chat';
 import { Checkout } from './Checkout';
 import './customer.css';
 import { Home } from './Home';
@@ -33,6 +34,7 @@ export function CustomerApp({ path, user }: { path: string; user?: User }) {
       <Header user={user} path={path} />
       {user && !path.startsWith('/orders') && <ActiveOrder />}
       <main className="page">{page()}</main>
+      {user && <Chat key={user.id} user={user} path={path} />}
       <footer className="footer">
         <span>Tomato Live is a demonstration. Restaurants and people are invented, and no real money moves.</span>
         <nav className="buttons"><Link to="/partner/login">For restaurants</Link><Link to="/rider/login">For riders</Link><a href="/docs">API</a><a href="https://unsplash.com">Photos: Unsplash</a></nav>

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { sourceQuery } from '../admin/queries.js';
 import { currentUser, requireAuth } from '../auth/tokens.js';
 import { acceptOffer, listOfferDetails, listOffers, rejectOffer } from '../dispatch/offers.js';
+import { poolOf } from '../dispatch/pools.js';
 import { AppError } from '../errors.js';
 import { documentRoute } from '../openapi.js';
 import { idSchema, locationSchema, parseId } from '../validation.js';
@@ -45,7 +46,7 @@ documentRoute({
 // No MySQL here: the token already proves who the rider is, and this is the busiest route.
 riderRouter.post('/:id/location', requireAuth('rider'), async (req, res) => {
   const riderId = ownRiderId(req.params.id, res);
-  await recordLocations([{ riderId, location: locationSchema.parse(req.body) }], currentUser(res).isEval);
+  await recordLocations([{ riderId, location: locationSchema.parse(req.body) }], poolOf(currentUser(res)));
   res.json({ online: true });
 });
 

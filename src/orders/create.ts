@@ -33,7 +33,7 @@ export async function createOrder(
       ]);
       await insertOrder(conn, user, orderId, input);
     });
-    if (!user.isEval) await notifyOrder(orderId, 'PLACED');
+    await notifyOrder(orderId, 'PLACED');
     return { order: await loadOrder(orderId), replayed: false };
   } catch (err) {
     if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err;

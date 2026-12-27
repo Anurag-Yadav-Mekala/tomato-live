@@ -58,7 +58,7 @@ export async function streamTracking(res: Response, orderId: string) {
     const serialized = JSON.stringify(content);
     // A slow reader skips states. Each message is complete, so the next one catches them up.
     if (closed || serialized === sent.content || res.writableNeedDrain) return;
-    const type = sent.version === 0 ? 'snapshot' : order.version > sent.version ? 'status' : 'location';
+    const type = sent.version === 0 ? 'snapshot' : order.version > sent.version || !content.rider_location ? 'status' : 'location';
     sent = { version: order.version, content: serialized };
     res.write(`data: ${JSON.stringify({ type, ...content, eta_at, updated_at })}\n\n`);
     if (order.status === 'DELIVERED' || order.status === 'CANCELLED') close();

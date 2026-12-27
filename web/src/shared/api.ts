@@ -51,6 +51,8 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
     method,
     headers: { ...auth(), ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
     ...(body !== undefined && { body: JSON.stringify(body) }),
+  }).catch(() => {
+    throw new Error('We could not reach Tomato Live. Check your connection and try again.');
   });
   if (response.status === 401 && loadSession()) {
     saveSession(null); // the login has expired, which brings back the sign-in page

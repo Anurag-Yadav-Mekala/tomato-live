@@ -32,7 +32,7 @@ export async function applyPayment(event: PaymentEvent): Promise<PaymentResult> 
         { id: event.id, type: event.type, order_id: orderId, amount },
       ]);
       // A second event for an order that is already settled is kept, but changes nothing.
-      if (order.payment_status !== 'PENDING') return { duplicate: false, payment_status: order.payment_status };
+      if (order.payment_status !== 'PENDING') return { settled: false, payment_status: order.payment_status };
 
       // The customer cancelled before the payment arrived, so it is refunded at once.
       const refund = order.status === 'CANCELLED';
@@ -44,11 +44,12 @@ export async function applyPayment(event: PaymentEvent): Promise<PaymentResult> 
         paymentStatus,
         orderId,
       ]);
-      return { duplicate: false, payment_status: paymentStatus } as const;
+      return { settled: true, payment_status: paymentStatus } as const;
     });
-    await publishOrderChange(orderId);
-    await notifyOrder(orderId, 'PAID');
-    return result;
+    if (result.settled) await publishOrderChange(orderId);
+    // Only the event that really paid the order may tell the restaurant about it.
+    if (result.settled && result.payment_status === 'PAID') await notifyOrder(orderId, 'PAID');
+    return { duplicate: false, payment_status: result.payment_status };
   } catch (err) {
     if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err;
     const [rows] = await pool.query<RowDataPacket[]>('SELECT payment_status FROM orders WHERE id = ?', [orderId]);

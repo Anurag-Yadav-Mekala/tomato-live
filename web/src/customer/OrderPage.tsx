@@ -1,12 +1,12 @@
-import { ArrowLeft, Bike, Check, MessageCircleQuestion, Phone, RotateCcw, SendHorizontal, WifiOff } from 'lucide-react';
+import { ArrowLeft, Bike, Check, MessageCircle, Phone, RotateCcw, WifiOff } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
 import { api, trackOrder } from '../shared/api';
 import { Map } from '../shared/Map';
 import type { Marker } from '../shared/Map';
 import { Link } from '../shared/router';
 import type { Order, OrderStatus, Tracking } from '../shared/types';
 import { Badge, ConfirmButton, ErrorText, Initials, Skeleton, clock, dayAndTime, minutes, plural, rupees, shortId, useAction, usePolling } from '../shared/ui';
+import { openChat } from './Chat';
 import { reorder } from './Orders';
 
 const steps: [OrderStatus, string][] = [
@@ -18,12 +18,15 @@ function headline(order: Order, t: Tracking): [string, string] {
   if (t.status === 'DELIVERED') return ['Delivered', 'Enjoy your meal!'];
   if (order.payment_status === 'PENDING') return ['Waiting for payment', 'The restaurant starts once you have paid.'];
   const later = t.deliveries_before_yours ? ` Your rider has ${plural(t.deliveries_before_yours, 'delivery', 'deliveries')} before yours.` : '';
+  if (t.status === 'READY' && !t.rider_id) return ['Finding you a rider', 'Your food is ready. We are asking the nearest rider first.'];
+  if (t.eta_basis === 'plan') {
+    const about = `It should reach you in about ${minutes(t.eta_seconds!)}.`;
+    return t.status === 'PLACED'
+      ? ['Waiting for the restaurant', `${order.pickup.name} has your order and will confirm it soon. ${about}`]
+      : ['Your food is being prepared', about];
+  }
   if (t.eta_seconds !== null) return [`Arriving in about ${minutes(t.eta_seconds)}`, (t.status === 'PICKED_UP' ? 'Your rider has your food.' : 'Your rider is going to the restaurant.') + later];
-  if (t.eta_unavailable_reason === 'RIDER_OFFLINE') return ['We lost contact with your rider', 'The map shows where they were last seen.'];
-  if (t.eta_unavailable_reason === 'FINDING_RIDER') return ['Finding you a rider', 'Your food is ready. We are asking the nearest rider first.'];
-  return t.status === 'PLACED'
-    ? ['Waiting for the restaurant', `${order.pickup.name} has your order and will confirm it soon.`]
-    : ['Your food is being prepared', `Promised by ${clock(order.promised_at)}.`];
+  return ['We lost contact with your rider', 'The map shows where they were last seen.'];
 }
 
 export function OrderPage({ id }: { id: string }) {
@@ -110,39 +113,18 @@ export function OrderPage({ id }: { id: string }) {
               {finished && <button className="btn primary small" disabled={action.busy} onClick={() => action.run(() => reorder(order))}><RotateCcw />Order again</button>}
             </span>
           </section>
-          <Support orderId={id} />
+          <Support />
         </div>
       </div>
     </>
   );
 }
 
-function Support({ orderId }: { orderId: string }) {
-  const [log, setLog] = useState<{ question: string; answer: string }[]>([]);
-  const [text, setText] = useState('');
-  const { busy, error, run } = useAction();
-  const ask = (question: string) =>
-    run(async () => {
-      const { answer } = await api<{ answer: string }>('POST', '/support/ask', { question, order_id: orderId });
-      setLog((l) => [...l, { question, answer }]);
-      setText('');
-    });
-  const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) void ask(text.trim()); };
-  return (
-    <section className="card stack">
-      <h2 className="row start"><MessageCircleQuestion />Need help?</h2>
-      <div className="chat" aria-live="polite">
-        {log.map((entry, i) => <div key={i} className="stack"><p className="asked">{entry.question}</p><p className="answered">{entry.answer}</p></div>)}
-        {log.length === 0 && <p className="muted">Our assistant answers from your order's live details.</p>}
-      </div>
-      <div className="chips">
-        {['Where is my order?', 'Why is it late?', 'Can I cancel?'].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => ask(q)}>{q}</button>)}
-      </div>
-      <form className="row" onSubmit={submit}>
-        <input aria-label="Your question" value={text} maxLength={500} placeholder="Type a question" onChange={(e) => setText(e.target.value)} />
-        <button className="btn primary" aria-label="Ask" disabled={busy || !text.trim()}><SendHorizontal /></button>
-      </form>
-      <ErrorText>{error}</ErrorText>
-    </section>
-  );
-}
+const questions = ['Where is my food?', 'How much longer should I wait?', 'Can I cancel it?'];
+const Support = () => (
+  <section className="card stack">
+    <h2 className="row start"><MessageCircle />Need help?</h2>
+    <p className="muted">Ask our assistant in English, Hindi or Hinglish. It answers from this order's live details.</p>
+    <div className="ask-chips">{questions.map((q) => <button key={q} className="chip" onClick={() => openChat(q)}>{q}</button>)}</div>
+  </section>
+);

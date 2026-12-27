@@ -6,6 +6,9 @@ import { pool } from '../db.js';
 import { logger } from '../logger.js';
 import { customers, restaurants, riders } from './data.js';
 
+/** Demo accounts are kept apart from evaluation actors. See dispatch/pools.ts. */
+const markDemo = () => pool.query("UPDATE users SET is_demo = TRUE WHERE NOT is_eval AND NOT is_demo AND email LIKE '%@demo.test'");
+
 async function findUser(email: string): Promise<string | undefined> {
   const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM users WHERE email = ? AND NOT is_eval', [email]);
   return rows[0]?.id;
@@ -83,5 +86,6 @@ export async function seedDemo() {
     ]);
     await account.finish();
   }
+  await markDemo();
   if (changed > 0) logger.info({ accounts: changed }, 'demo accounts prepared');
 }

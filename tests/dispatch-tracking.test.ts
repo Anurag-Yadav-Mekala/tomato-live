@@ -99,18 +99,19 @@ it('follows an order from placement to delivery', async () => {
   const stream = await track(id, customer.token);
   expect(stream.response.headers.get('content-type')).toContain('text/event-stream');
   const first = await stream.until((m) => m.status === 'PLACED');
-  expect(first).toMatchObject({ type: 'snapshot', rider_id: null, eta_seconds: null, eta_unavailable_reason: 'FOOD_NOT_READY' });
+  expect(first).toMatchObject({ type: 'snapshot', rider_id: null, eta_basis: 'plan', eta_unavailable_reason: null });
+  expect(first.eta_seconds).toBeGreaterThan(600);
 
   await pay(id);
   await setStatus(id, restaurant.token, 'ACCEPTED').expect(200);
   await stream.until((m) => m.status === 'ACCEPTED');
   await setStatus(id, restaurant.token, 'READY').expect(200);
-  await stream.until((m) => m.eta_unavailable_reason === 'FINDING_RIDER');
+  await stream.until((m) => m.dispatch_status === 'SEARCHING' && m.eta_basis === 'plan');
   await dispatchOrder(id);
   const [offer] = await offersOf(rider);
   await answer(rider, offer!.offer_id).expect(200);
   const assigned = await stream.until((m) => m.dispatch_status === 'ASSIGNED');
-  expect(assigned).toMatchObject({ rider_id: rider.id, rider_online: true, type: 'status' });
+  expect(assigned).toMatchObject({ rider_id: rider.id, rider_online: true, type: 'status', eta_basis: 'route' });
   expect(assigned.eta_seconds).toBeGreaterThan(60);
 
   await setStatus(id, rider.token, 'PICKED_UP').expect(200);

@@ -26,6 +26,14 @@ function noCacheForPages(res: ServerResponse, path: string) {
   if (path.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
 }
 
+/** Limits what browsers allow other sites to do with these pages. */
+const securityHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  ...(config.NODE_ENV === 'production' && { 'Strict-Transport-Security': 'max-age=31536000' }),
+};
+
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -34,6 +42,7 @@ export function createApp() {
   app.use((_req, res, next) => {
     res.locals.requestId = randomUUID();
     res.setHeader('X-Request-Id', res.locals.requestId);
+    res.set(securityHeaders);
     next();
   });
   app.use(measure);

@@ -1,14 +1,16 @@
 import { config } from '../config.js';
+import type { Pool } from '../dispatch/pools.js';
 import { redis } from '../redis.js';
 import { riderChannel } from '../tracking/events.js';
 import type { Location } from '../validation.js';
 
 // Positions, and when each was received (epoch ms). They are overwritten in place, so nothing
-// grows with the number of pings. Evaluation riders have their own map, so a test order can never
-// be offered to a real or demo rider, or the other way round.
+// grows with the number of pings. There are two maps, so a test order is never offered to a demo
+// rider, or the other way round. Riders who registered themselves are on both.
 const EVAL_GEO_KEY = 'riders:geo';
 const LIVE_GEO_KEY = 'riders:geo:live';
-const geoKey = (isEval: boolean) => (isEval ? EVAL_GEO_KEY : LIVE_GEO_KEY);
+const mapsOf = (pool: Pool) =>
+  pool === 'test' ? [EVAL_GEO_KEY] : pool === 'live' ? [LIVE_GEO_KEY] : [EVAL_GEO_KEY, LIVE_GEO_KEY];
 const SEEN_KEY = 'riders:seen';
 
 /** How long an offline rider's last position is kept, so tracking can show it as stale. */
@@ -17,13 +19,12 @@ const KEEP_POSITION_MS = 10 * 60_000;
 const onlineSince = () => Date.now() - config.RIDER_OFFLINE_SECONDS * 1000;
 
 /** Saves positions and last-seen times in one atomic step, and tells anyone tracking these riders. */
-export async function recordLocations(pings: { riderId: string; location: Location }[], isEval = true) {
+export async function recordLocations(pings: { riderId: string; location: Location }[], pool: Pool = 'test') {
   if (pings.length === 0) return;
   const now = Date.now();
-  const transaction = redis
-    .multi()
-    .geoadd(geoKey(isEval), ...pings.flatMap(({ riderId, location }) => [location.lng, location.lat, riderId]))
-    .zadd(SEEN_KEY, ...pings.flatMap(({ riderId }) => [now, riderId]));
+  const transaction = redis.multi().zadd(SEEN_KEY, ...pings.flatMap(({ riderId }) => [now, riderId]));
+  const points = pings.flatMap(({ riderId, location }) => [location.lng, location.lat, riderId]);
+  for (const map of mapsOf(pool)) transaction.geoadd(map, ...points);
   for (const { riderId } of pings) transaction.publish(riderChannel(riderId), '');
   const results = await transaction.exec();
   const failure = results?.find(([err]) => err)?.[0];
@@ -32,11 +33,12 @@ export async function recordLocations(pings: { riderId: string; location: Locati
 
 export type NearbyRider = { riderId: string; distanceM: number };
 
-/** Online riders of one group within the radius, nearest first. */
-export async function findNearbyRiders(centre: Location, radiusM: number, isEval = true): Promise<NearbyRider[]> {
-  const found = (await redis.geosearch(
-    geoKey(isEval), 'FROMLONLAT', centre.lng, centre.lat, 'BYRADIUS', radiusM, 'm', 'ASC', 'WITHDIST',
-  )) as [string, string][];
+/** Online riders within the radius who may take an order of this pool, nearest first. */
+export async function findNearbyRiders(centre: Location, radiusM: number, pool: Pool = 'test'): Promise<NearbyRider[]> {
+  const search = (map: string) =>
+    redis.geosearch(map, 'FROMLONLAT', centre.lng, centre.lat, 'BYRADIUS', radiusM, 'm', 'ASC', 'WITHDIST') as Promise<[string, string][]>;
+  const maps = await Promise.all(mapsOf(pool).map(search));
+  const found = maps.length === 1 ? maps[0]! : [...new Map(maps.flat())].sort((a, b) => Number(a[1]) - Number(b[1]));
   if (found.length === 0) return [];
   const seen = await redis.zmscore(SEEN_KEY, ...found.map(([id]) => id));
   const since = onlineSince();
@@ -45,13 +47,13 @@ export async function findNearbyRiders(centre: Location, radiusM: number, isEval
     .map(([riderId, distance]) => ({ riderId, distanceM: Number(distance) }));
 }
 
-/** Counts both groups, or only the one asked for. */
+/** Counts everyone, only evaluation riders ('test'), or everyone else ('live'). */
 export async function countOnlineRiders(source?: 'live' | 'test'): Promise<number> {
   if (!source) return redis.zcount(SEEN_KEY, `(${onlineSince()}`, '+inf');
   const online = await redis.zrange(SEEN_KEY, `(${onlineSince()}`, '+inf', 'BYSCORE');
   if (online.length === 0) return 0;
-  const inGroup = await redis.zmscore(geoKey(source === 'test'), ...online);
-  return inGroup.filter((score) => score !== null).length;
+  const live = (await redis.zmscore(LIVE_GEO_KEY, ...online)).filter((score) => score !== null).length;
+  return source === 'live' ? live : online.length - live;
 }
 
 /** The riders seen most recently who are still online. */

@@ -18,6 +18,10 @@ export const notFoundHandler: RequestHandler = (req) => {
   throw new AppError(404, 'NOT_FOUND', `No route for ${req.method} ${req.path}`);
 };
 
+const UNAVAILABLE = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'PROTOCOL_CONNECTION_LOST', 'ER_SERVER_SHUTDOWN',
+]);
+
 function toAppError(err: unknown): AppError {
   if (err instanceof AppError) return err;
   if (err instanceof ZodError) {
@@ -30,6 +34,9 @@ function toAppError(err: unknown): AppError {
   // Other 4xx errors raised by Express itself, such as a malformed URL.
   const status = (err as { status?: number } | null)?.status;
   if (status && status >= 400 && status < 500) return new AppError(status, 'BAD_REQUEST', 'The request is malformed');
+  // The database or Redis is restarting. Clients can safely try again.
+  const code = (err as { code?: string } | null)?.code ?? '';
+  if (UNAVAILABLE.has(code)) return new AppError(503, 'UNAVAILABLE', 'The service is briefly unavailable. Try again');
   return new AppError(500, 'INTERNAL_ERROR', 'Something went wrong');
 }
 

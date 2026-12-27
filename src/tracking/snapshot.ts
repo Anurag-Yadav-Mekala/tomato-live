@@ -8,7 +8,7 @@ import type { OrderStatus } from '../orders/transitions.js';
 import { getPositions } from '../riders/locations.js';
 import { locationSchema } from '../validation.js';
 import type { Location } from '../validation.js';
-import { estimateEta, etaReasons } from './eta.js';
+import { estimateEta, etaBases, etaReasons } from './eta.js';
 import { loadCarriedOrders } from './route.js';
 import type { CarriedOrder } from './route.js';
 
@@ -24,6 +24,7 @@ export const trackingSchema = registry.register(
     rider_location: locationSchema.nullable().meta({ description: 'Last known position' }),
     rider_last_seen: z.iso.datetime().nullable(),
     eta_seconds: z.number().int().nullable().meta({ description: 'An estimate from distance and average speed' }),
+    eta_basis: z.enum(etaBases).nullable().meta({ description: "'route' from the rider's position, 'plan' from the promised time while there is no rider" }),
     eta_at: z.iso.datetime().nullable(),
     eta_unavailable_reason: z.enum(etaReasons).nullable(),
     deliveries_before_yours: z.number().int().nullable().meta({ description: 'Stops the rider makes first' }),
@@ -73,6 +74,7 @@ export async function buildTracking(order: TrackedOrder): Promise<Tracking> {
   const finished = order.status === 'DELIVERED' || order.status === 'CANCELLED';
   const riderId = order.rider_id;
   const position = riderId && !finished ? (await getPositions([riderId])).get(riderId) : undefined;
+  const now = Date.now();
   const eta = estimateEta({
     id: order.id,
     others: order.others,
@@ -80,8 +82,8 @@ export async function buildTracking(order: TrackedOrder): Promise<Tracking> {
     pickup: order.pickup,
     delivery: order.delivery,
     rider: riderId ? (position ?? { location: order.pickup, online: false }) : null,
+    promisedIn: (order.promised_at.getTime() - now) / 1000,
   });
-  const now = Date.now();
   return {
     order_id: order.id,
     status: order.status,
@@ -92,6 +94,7 @@ export async function buildTracking(order: TrackedOrder): Promise<Tracking> {
     rider_location: position?.location ?? null,
     rider_last_seen: position?.lastSeen.toISOString() ?? null,
     eta_seconds: eta.seconds,
+    eta_basis: eta.basis,
     eta_at: eta.seconds === null ? null : new Date(now + eta.seconds * 1000).toISOString(),
     eta_unavailable_reason: eta.reason,
     deliveries_before_yours: eta.deliveriesBefore,

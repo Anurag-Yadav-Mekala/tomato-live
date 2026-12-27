@@ -43,7 +43,9 @@ const schema = z.object({
   TRACKING_HEARTBEAT_SECONDS: z.coerce.number().positive().default(15),
   // Optional. Without a key, support questions use keyword rules instead of Groq.
   GROQ_API_KEY: z.string().optional(),
+  // One model picks the tools, the other writes the reply. Each has its own free quota.
   GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
+  GROQ_WRITER_MODEL: z.string().default('openai/gpt-oss-120b'),
   GROQ_URL: z.url().default('https://api.groq.com/openai/v1/chat/completions'),
   GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
   // Requests per minute. See rate-limit.ts.

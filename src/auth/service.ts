@@ -18,8 +18,8 @@ function isDuplicate(err: unknown) {
   return (err as { code?: string }).code === 'ER_DUP_ENTRY';
 }
 
-function session(user: User) {
-  return { token: signToken({ id: user.id, role: user.role, isEval: false }), user };
+function session(user: User, isDemo = false) {
+  return { token: signToken({ id: user.id, role: user.role, isEval: false, isDemo }), user };
 }
 
 export async function register(input: RegisterInput) {
@@ -62,7 +62,7 @@ export async function register(input: RegisterInput) {
 export async function login(email: string, password: string, expected?: Role) {
   // Eval actors have no email, so they can never be found here.
   const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT id, role, name, email, phone, password_hash FROM users WHERE email = ? AND NOT is_eval',
+    'SELECT id, role, name, email, phone, password_hash, is_demo FROM users WHERE email = ? AND NOT is_eval',
     [email],
   );
   const row = rows[0];
@@ -72,7 +72,7 @@ export async function login(email: string, password: string, expected?: Role) {
   if (expected && row.role !== expected) {
     throw new AppError(403, 'WRONG_ROLE', `This is a ${row.role} account`, { role: row.role });
   }
-  return session({ id: row.id, role: row.role, name: row.name, email: row.email, phone: row.phone });
+  return session({ id: row.id, role: row.role, name: row.name, email: row.email, phone: row.phone }, Boolean(row.is_demo));
 }
 
 export async function getUser(id: string): Promise<User> {

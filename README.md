@@ -23,6 +23,7 @@ flowchart LR
   W -->|nearest riders, changes| RD
   RD -->|changes| API
   API -->|live tracking| C
+  API <-->|understand and word support questions| G[Groq]
 ```
 
 One codebase runs as two processes: the API and a background worker.
@@ -30,6 +31,7 @@ One codebase runs as two processes: the API and a background worker.
 - **MySQL** is the source of truth for orders, payments, offers and rider capacity.
 - **Redis** holds rider positions, the job queue and change notifications. If it loses everything,
   riders reappear with their next ping and the worker finds waiting orders again from MySQL.
+- **Groq** is optional. Without it, support answers come from keyword rules and the same data.
 
 | Folder in `src/` | What it does |
 | --- | --- |
@@ -71,6 +73,8 @@ npm run typecheck
 npm test             # uses the real MySQL and Redis, in the tomato_test database
 ```
 
+GitHub runs the type check, all tests and the web build on every push (`.github/workflows/test.yml`).
+
 ## Web app
 
 A React app in `web/`, served by the API. Each role has its own sign-in page and screens, and they work on phones too:
@@ -92,8 +96,11 @@ loads the current data, so a missed message cannot leave it wrong. Lists are als
 `rider1@demo.test` to `rider4@demo.test`, and `customer@demo.test`, `customer2@demo.test` and `customer3@demo.test`.
 One browser can be signed in to all four roles at once. A rider's **practice ride** goes to the next stop by itself.
 
-**Test traffic stays apart:** evaluation orders are only offered to evaluation riders, and demo orders only to demo and real
-riders. The operations screens leave test traffic out unless **Test traffic** is on.
+**Who works with whom** (`src/dispatch/pools.ts`): accounts are evaluation, demo or registered.
+
+- Registered accounts work with everyone, so a registered rider can deliver an evaluation order and the other way round.
+- Demo riders never get orders that involve an evaluation actor, so they cannot disturb automated tests.
+- The operations screens leave test traffic out unless **Test traffic** is on.
 
 The food photos are from Unsplash, with credits in `web/public/food/CREDITS.md`.
 
@@ -122,8 +129,8 @@ not delivered. Result of the 300-order run on a laptop, with batching and surge 
 | Offers declined and moved to another rider | 32 |
 
 The same load was also run while the worker was killed and Redis and MySQL were restarted. All 300 orders
-were still delivered once each, with correct rider counters. Requests made while MySQL was down failed with a
-500 and worked when repeated.
+were still delivered once each, with correct rider counters. Requests made while MySQL is down
+fail with a 503 and work when repeated.
 
 100 riders with capacity 2 can hold 200 orders at once, so 300 orders only finish because
 deliveries free up slots.
@@ -190,7 +197,13 @@ All payments are simulated. The provider sends `POST /api/payments/webhook` with
 | Wrong amount | 422, and the event id stays unused |
 | Valid | 200, order is `PAID` |
 | Event id seen before | 200 with `"duplicate": true`, nothing changes |
+| New event for an order that is already paid | 200, recorded, but the order does not change and nobody is notified again |
 | Order already cancelled | 200, payment is recorded and refunded |
+
+**Replays:** a replayed event is acknowledged with 200 but has no effect. Providers send an event again until they get
+a 2xx, so an error would only cause more replays. The event id is a primary key, saved in the same transaction as the
+payment, so copies that arrive at the same moment are also processed once. A replay older than 5 minutes gets a 401, and
+the time cannot be changed because it is part of the signature.
 
 `POST /api/payments/orders/:id/pay` lets a customer pay their own order through the mock
 provider, which signs an event and sends it to the webhook over HTTP.
@@ -200,7 +213,7 @@ provider, which signs an event and sends it to the webhook over HTTP.
 Riders send `POST /api/riders/:id/location` with `{"lat": 12.97, "lng": 77.59}` every 5 seconds.
 
 - Each ping is one atomic Redis write to two keys: the latest position, for `GEOSEARCH`, and `riders:seen`
-  (a sorted set of last ping times). Positions are in `riders:geo` for evaluation riders and `riders:geo:live` for everyone else.
+  (a sorted set of last ping times). Positions are in `riders:geo` for evaluation riders and `riders:geo:live` for demo riders. Registered riders are in both.
 - Pings never touch MySQL, and each rider keeps one entry in each key. Memory depends on the number
   of riders, not the number of pings.
 - A rider whose last ping is 60 seconds old is offline and left out of nearest-rider searches.
@@ -289,22 +302,39 @@ heartbeat re-reads the order, which covers lost messages and notices riders goin
 
 **ETA** is an estimate: straight-line distance x 1.3, at 25 km/h.
 
-- Before pickup: rider to restaurant, plus restaurant to customer. After pickup: rider to customer.
-- `eta_seconds` is null, with `eta_unavailable_reason`, while the food is not ready, no rider is
-  assigned, or the rider is offline.
+- With a rider (`eta_basis: "route"`): rider to restaurant to customer, or rider to customer after pickup.
+- Before there is a rider (`"plan"`): the promised time, but never less than 9 minutes for finding a rider and
+  pickup, plus the ride.
+- `eta_seconds` is null, with `eta_unavailable_reason`, when the order is finished or the rider is offline.
 
 ## Support and delay reasons
 
-`POST /api/support/ask` with `{"question": "Why is it late?", "order_id": "optional"}`:
+`POST /api/support/ask` with `{"question": "Why is it late?"}`, and optionally `order_id` and `conversation_id`.
+It understands English, Hindi and Hinglish.
 
-1. The server picks the order (the given one, or the customer's latest open one) and checks access.
-2. Groq picks one tool: `getOrderStatus`, `getRiderTracking` or `getDelayReason`.
-3. The server runs the tool on real data and writes the answer from the result.
+1. **Which order:** the given one, else the one being talked about, else the only open one, else the latest. With
+   several open orders, the reply asks which one and lists them in `options`.
+2. **Which data:** Groq picks up to three read-only tools: `getOrderStatus`, `getRiderTracking`, `getDelayReason`,
+   `getPaymentStatus` and `getCancellationOptions`.
+3. **Facts:** the server checks whose order it is, runs the tools and writes the facts as plain sentences.
+4. **Wording:** a second Groq request turns only those facts into a natural reply.
+5. **Check** (`src/support/check.ts`): every number must be in the facts, and no sentence may contradict the real
+   status, payment, lateness or cancellation. Promises and links are refused. If anything is wrong, the customer gets
+   the server's sentences from step 3 instead.
 
-The model never writes the answer, and its text and arguments are ignored, so it cannot invent a
-status. Each reply includes the true `status`, the `facts` used and the `tool_calls` made. Groq sees
-only the question and the order id. If Groq is missing, slow or rate limited, keyword rules pick the
-tool and `source` is `fallback`.
+| Field in the reply | Meaning |
+| --- | --- |
+| `answer`, `status`, `facts`, `tool_calls` | The reply, the true status, the data used and the tools that ran |
+| `source` | `ai`, or `fallback` when keyword rules picked the tools |
+| `written_by` | `ai`, or `server` when the server's own sentences are shown |
+| `conversation_id` | Send it back to ask a follow-up, such as "and the money?" |
+
+- **Follow-ups:** Redis keeps the last 4 questions and answers for 30 minutes, under the account's id. They are
+  shortened to 200 characters each, so a long conversation costs no more than a short one.
+- **Privacy:** Groq gets the question, restaurant names and the facts. It gets no ids, people's names, phone numbers or addresses.
+- **Without Groq:** each of the two models has its own free quota. If one is used up the other takes over, and after
+  that keyword rules pick the tools.
+- The assistant only reads. It explains how to cancel, but cannot do it.
 
 **Delay reasons** compare each stage with the time the promise allowed for it, and blame the stage
 that went over by the most:
@@ -335,4 +365,7 @@ Admins see every late order of the last 24 hours at `GET /api/admin/delays`.
 - Login tokens last 24 hours and cannot be revoked early.
 - Batches hold two orders at most.
 - The map uses OpenStreetMap's public tiles, which are for light use only.
-- Groq's free limits are low (about 100 requests a day), after which support uses keyword rules.
+- Groq's free limits are low: about 100 requests a day for each of two models, and an answer needs two. After that, support uses
+  keyword rules and fixed sentences in English.
+- The check on AI wording uses patterns for English, Hindi and Hinglish. It covers numbers, status, payment, lateness and
+  cancellation, but it cannot understand every possible sentence.

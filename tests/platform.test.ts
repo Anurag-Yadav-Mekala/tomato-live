@@ -7,7 +7,9 @@ import { config } from '../src/config.js';
 import { seedAdmin } from '../src/auth/service.js';
 import { pool } from '../src/db.js';
 import { seedDemo } from '../src/demo/seed.js';
-import { findNearbyRiders } from '../src/riders/locations.js';
+import { dispatchOrder } from '../src/dispatch/dispatcher.js';
+import type { Pool } from '../src/dispatch/pools.js';
+import { findNearbyRiders, recordLocations } from '../src/riders/locations.js';
 import { closeAllStreams } from '../src/tracking/stream.js';
 import { adminToken, app, closeAll, createActors, get, pay, placeOrder, post, row, setStatus } from './helpers.js';
 
@@ -155,14 +157,45 @@ describe('riders', () => {
     expect((await get(`${path}/summary`, rider.token).expect(200)).body).toMatchObject({ delivered_today: 0, average_delivery_minutes: null });
   });
 
-  it('keeps evaluation riders and real riders on separate maps', async () => {
+  it('keeps evaluation and demo riders apart, and lets registered riders work with both', async () => {
     const near = { lat: -41.3, lng: 100.2 };
     const { riders } = await createActors({ riders: 1, near });
     await post(`/api/riders/${riders[0]!.id}/location`, riders[0]!.token, near).expect(200);
     await post(`/api/riders/${rider.id}/location`, rider.token, near).expect(200);
-    const ids = async (isEval: boolean) => (await findNearbyRiders(near, 3000, isEval)).map((r) => r.riderId);
-    expect(await ids(true)).toEqual([riders[0]!.id]);
-    expect(await ids(false)).toEqual([rider.id]);
+    const demo = await register({ role: 'rider' });
+    await pool.query('UPDATE users SET is_demo = TRUE WHERE id = ?', [demo.id]);
+    const login = await request(app).post('/api/auth/login').send({ email: demo.user.email, password }).expect(200);
+    await post(`/api/riders/${demo.id}/location`, login.body.token, near).expect(200);
+    const ids = async (group: Pool) => (await findNearbyRiders(near, 3000, group)).map((r) => r.riderId).sort();
+    expect(await ids('test')).toEqual([riders[0]!.id, rider.id].sort());
+    expect(await ids('live')).toEqual([demo.id, rider.id].sort());
+    expect(await ids('any')).toEqual([riders[0]!.id, demo.id, rider.id].sort());
+  });
+
+  it('dispatches between registered accounts and evaluation actors, but never to demo riders', async () => {
+    const near = { lat: 31.7, lng: -140.4 };
+    const actors = await createActors({ riders: 1, restaurants: 1, customers: 1, near });
+    const [kitchen, evalRider, evalCustomer] = [actors.restaurants[0]!, actors.riders[0]!, actors.customers[0]!];
+    const buyer = await register({ role: 'customer', address: 'x', location: near });
+    const [demo, driver] = await Promise.all([register({ role: 'rider' }), register({ role: 'rider' })]);
+    await pool.query('UPDATE users SET is_demo = TRUE WHERE id = ?', [demo.id]);
+    const pickup = (await get(`/api/restaurants/${kitchen.id}`, buyer.token).expect(200)).body.location;
+    const dish = (await get(`/api/restaurants/${kitchen.id}/menu`, buyer.token)).body.items[0].id;
+    const north = (metres: number) => ({ lat: pickup.lat + metres / 111_195, lng: pickup.lng });
+    const cook = async (who: { token: string; id: string }) => {
+      const { id } = (await placeOrder(who, { restaurant_id: kitchen.id, items: [{ menu_item_id: dish }] }).expect(201)).body;
+      await pay(id);
+      for (const status of ['ACCEPTED', 'READY']) await setStatus(id, kitchen.token, status).expect(200);
+      await dispatchOrder(id);
+      return id;
+    };
+    const offered = async (id: string) => (await row('SELECT rider_id FROM rider_offers WHERE order_id = ?', [id])).rider_id;
+    await recordLocations([{ riderId: demo.id, location: north(10) }], 'live');
+    await recordLocations([{ riderId: evalRider.id, location: north(200) }], 'test');
+    await recordLocations([{ riderId: driver.id, location: north(900) }], 'any');
+    expect(await offered(await cook(buyer))).toBe(evalRider.id);
+    await recordLocations([{ riderId: driver.id, location: north(100) }], 'any');
+    expect(await offered(await cook(evalCustomer))).toBe(driver.id);
   });
 });
 
@@ -185,6 +218,7 @@ describe('notifications', () => {
     const [mine, kitchen, ops, stranger] = await Promise.all([customer.token, restaurant.token, adminToken, other.token].map(listen));
     const placed = await order().expect(201);
     await pay(placed.body.id);
+    await pay(placed.body.id); // another event for the same order must not alert anyone again
     await setStatus(placed.body.id, restaurant.token, 'ACCEPTED').expect(200);
     const expected = ['PLACED', 'PAID', 'ACCEPTED'].map((e) => `${e} ${placed.body.id}`);
     await expect.poll(() => mine).toEqual(expected);
@@ -251,5 +285,5 @@ describe('demo data', () => {
     expect(await count()).toBe(17);
     expect((await row('SELECT prep_minutes FROM restaurants WHERE id = ?', [kitchen.id])).prep_minutes).toBe(33);
     expect((await row('SELECT COUNT(*) AS n FROM menu_items WHERE restaurant_id = ?', [kitchen.id])).n).toBe(8);
-  });
+  }, 20_000); // hashes 17 passwords
 });

@@ -28,14 +28,14 @@ export const OPS_CHANNEL = 'ops';
 /**
  * Tells the people in an order that something happened. Call it after the commit. Screens reload
  * their data on every message, so a lost one only delays the next refresh. Evaluation actors have
- * no screens, so their orders are skipped.
+ * no screens, so an order between two of them is skipped.
  */
 export async function notifyOrder(orderId: string, event: OrderEvent, offeredRiderId?: string) {
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT o.customer_id, o.restaurant_id, o.rider_id, r.name FROM orders o
-       JOIN restaurants r ON r.id = o.restaurant_id JOIN users c ON c.id = o.customer_id
-       WHERE o.id = ? AND NOT c.is_eval`,
+      `SELECT o.customer_id, o.restaurant_id, o.rider_id, r.name, c.is_eval FROM orders o
+       JOIN restaurants r ON r.id = o.restaurant_id JOIN users c ON c.id = o.customer_id JOIN users ru ON ru.id = r.id
+       WHERE o.id = ? AND NOT (c.is_eval AND ru.is_eval)`,
       [orderId],
     );
     const order = rows[0];
@@ -47,7 +47,7 @@ export async function notifyOrder(orderId: string, event: OrderEvent, offeredRid
     const people = event.startsWith('OFFER')
       ? [offeredRiderId]
       : [order.customer_id, order.restaurant_id, order.rider_id, offeredRiderId];
-    const channels = [OPS_CHANNEL, ...new Set(people.filter(Boolean).map(userChannel))];
+    const channels = [...(order.is_eval ? [] : [OPS_CHANNEL]), ...new Set(people.filter(Boolean).map(userChannel))];
     await Promise.all(channels.map((channel) => redis.publish(channel, JSON.stringify(message))));
   } catch (err) {
     logger.error({ err, order_id: orderId }, 'could not send notification');

@@ -90,7 +90,7 @@ export async function createEvalActors(input: z.infer<typeof evalActorsSchema>) 
   });
 
   // Riders start online. Like any rider, they go offline unless they keep sending pings.
-  await recordLocations(riders.map((id) => ({ riderId: id, location: pointNear(input.near, RIDER_SPREAD_M) })), true);
+  await recordLocations(riders.map((id) => ({ riderId: id, location: pointNear(input.near, RIDER_SPREAD_M) })), 'test');
 
   const issue = (role: Role) => (id: string) => ({ id, token: signToken({ id, role, isEval: true }) });
   return {

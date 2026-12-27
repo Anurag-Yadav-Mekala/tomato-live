@@ -64,7 +64,7 @@ export async function changeStatus(user: AuthUser, id: string, to: OrderStatus, 
   if (riderId) await publishRiderOrders(riderId);
   if (to === 'READY') await enqueueDispatch([id]);
   if (freedRiderId) await enqueueRiderFree(freedRiderId);
-  if (!user.isEval) await notifyOrder(id, to as Exclude<OrderStatus, 'PLACED'>, offeredRiderId ?? undefined);
+  await notifyOrder(id, to as Exclude<OrderStatus, 'PLACED'>, offeredRiderId ?? undefined);
   return loadOrder(id);
 }
 
