@@ -69,6 +69,8 @@ describe('location pings', () => {
     await get(`/api/riders/${randomUUID()}`, adminToken).expect(404);
     await get('/api/riders', rider.token).expect(403);
     const list = await get('/api/riders', adminToken).expect(200);
+    const live = await get('/api/riders?source=live', adminToken).expect(200);
+    expect(live.body.riders.every((r: { is_test: boolean }) => !r.is_test)).toBe(true);
     expect(list.body.riders.length).toBeGreaterThan(0);
   });
 });

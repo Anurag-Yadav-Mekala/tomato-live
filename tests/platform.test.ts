@@ -242,7 +242,7 @@ describe('demo data', () => {
     // An account from the first version of the demo, without the new details.
     await request(app).post('/api/auth/register').send({ role: 'customer', name: 'Old', email: 'customer@demo.test', password }).expect(201);
     await seedDemo();
-    const count = async () => (await row("SELECT COUNT(*) AS n FROM users WHERE email LIKE '%@demo.test'", [])).n;
+    const count = async () => (await row("SELECT COUNT(*) AS n FROM users WHERE email LIKE '%@demo.test' AND role <> 'admin'", [])).n;
     expect(await count()).toBe(17);
     expect((await row("SELECT name, phone FROM users WHERE email = 'customer@demo.test'", [])).name).toBe('Asha Menon');
     const kitchen = await row("SELECT id FROM users WHERE email = 'restaurant1@demo.test'", []);

@@ -1,9 +1,9 @@
 import { ReceiptText, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
 import { api } from '../shared/api';
 import { Link, navigate } from '../shared/router';
 import type { MenuItem, Order, Restaurant } from '../shared/types';
 import { Empty, ErrorText, Items, Skeleton, StatusBadge, dayAndTime, rupees, toast, useAction, usePolling } from '../shared/ui';
+import { usePastOrders } from '../shared/usePastOrders';
 import { setCart } from './cart';
 
 /** Puts a past order in the basket again, with today's prices and only what is still sold. */
@@ -23,22 +23,12 @@ export async function reorder(order: Order) {
   navigate('/checkout');
 }
 
-const PAGE = 20;
-
 export function Orders() {
   const active = usePolling(() => api<{ orders: Order[] }>('GET', '/orders?scope=active'), 15_000);
-  const past = usePolling(() => api<{ orders: Order[] }>('GET', `/orders?scope=past&limit=${PAGE}`), 60_000);
-  const [older, setOlder] = useState<Order[]>([]);
-  const [end, setEnd] = useState(false);
-  const more = useAction();
+  const past = usePastOrders();
+  const list = past.orders ?? [];
   const again = useAction();
-  const list = [...(past.data?.orders ?? []), ...older.filter((o) => !past.data?.orders.some((p) => p.id === o.id))];
-  const loadMore = () => more.run(async () => {
-    const { orders } = await api<{ orders: Order[] }>('GET', `/orders?scope=past&limit=${PAGE}&before=${list.at(-1)!.created_at}`);
-    setOlder([...older, ...orders]);
-    setEnd(orders.length < PAGE);
-  });
-  const loading = !active.data || !past.data;
+  const loading = !active.data || !past.orders;
   return (
     <div className="narrow">
       <h1>Your orders</h1>
@@ -55,8 +45,7 @@ export function Orders() {
           <button className="btn small" disabled={again.busy} onClick={() => again.run(() => reorder(o))}><RotateCcw />Order again</button>
         </OrderCard>
       ))}
-      {!end && list.length >= PAGE && <button className="btn" disabled={more.busy} onClick={loadMore}>Show older orders</button>}
-      <ErrorText>{more.error}</ErrorText>
+      {past.loadMore && <button className="btn" disabled={past.loading} onClick={past.loadMore}>Show older orders</button>}
     </div>
   );
 }

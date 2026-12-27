@@ -195,5 +195,6 @@ select { appearance: none; padding-right: 36px; background: #fff url("data:image
   .auth-side p, .auth-photos, .auth-steps { display: none; }
   .auth-main { align-content: start; }
 }
-@media (max-width: 720px) { .toasts { top: 12px; bottom: auto; } }
+@media (max-width: 720px) { .toasts { top: 12px; bottom: auto; } .toast:not(:last-child) { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

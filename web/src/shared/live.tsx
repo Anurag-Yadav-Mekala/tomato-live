@@ -68,8 +68,9 @@ export function useLiveUpdates(user: User) {
       (n) => {
         dispatchEvent(new CustomEvent('orders-changed', { detail: n }));
         const text = texts[user.role][n.event]?.(n);
-        // The page of that order already shows the news.
-        if (text && !location.pathname.endsWith(n.order_id)) toast(text, n.event === 'CANCELLED' ? 'bad' : n.event === 'DELIVERED' ? 'good' : 'info');
+        // No pop-up for what the page already shows, or for what the rider has just tapped.
+        const known = location.pathname.endsWith(n.order_id) || (user.role === 'rider' && (n.event === 'PICKED_UP' || n.event === 'DELIVERED'));
+        if (text && !known) toast(text, n.event === 'CANCELLED' ? 'bad' : n.event === 'DELIVERED' ? 'good' : 'info');
         if (chimes[user.role] === n.event) chime();
       },
       (connected) => {

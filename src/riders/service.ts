@@ -1,5 +1,6 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
+import type { Source } from '../admin/queries.js';
 import { pool } from '../db.js';
 import { AppError } from '../errors.js';
 import { registry } from '../openapi.js';
@@ -57,10 +58,11 @@ export async function getRider(id: string): Promise<Rider> {
 }
 
 /** Online riders first, then the newest, for the admin dashboard. */
-export async function listRiders(): Promise<Rider[]> {
+export async function listRiders(source?: Source): Promise<Rider[]> {
   const online = await onlineRiderIds(200);
   const [rows] = await pool.query<RowDataPacket[]>(
-    `${SELECT_RIDERS} ORDER BY r.id IN (?) DESC, u.created_at DESC, r.id LIMIT 200`,
+    `${SELECT_RIDERS} ${source ? `WHERE u.is_eval = ${source === 'test' ? 1 : 0}` : ''}
+     ORDER BY r.id IN (?) DESC, u.created_at DESC, r.id LIMIT 200`,
     [online.length > 0 ? online : ['']],
   );
   return toRiders(rows);

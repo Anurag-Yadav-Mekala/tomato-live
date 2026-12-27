@@ -1,0 +1,52 @@
+.rider-app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; background: var(--shade); }
+.rider-top { position: relative; z-index: 1100; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; padding: 6px 14px; background: var(--ink); color: #fff; }
+.rider-top .icon-btn:hover { background: rgb(255 255 255 / 12%); }
+.rider-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; font-size: 1.1rem; }
+.rider-brand svg { width: 32px; height: 32px; }
+.presence { display: inline-flex; align-items: center; gap: 8px; padding: 6px 13px; border-radius: 17px; background: rgb(255 255 255 / 13%); font-weight: 650; font-size: 0.93rem; }
+.presence i { width: 10px; height: 10px; border-radius: 50%; background: #a59d98; }
+.presence.on { background: var(--leaf); }
+.presence.on i { background: #fff; }
+.rider-nav { z-index: 1000; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #fff; }
+.rider-nav a { display: grid; justify-items: center; gap: 2px; padding: 7px; border-radius: 10px; color: var(--muted); font-size: 0.83rem; font-weight: 620; text-decoration: none; }
+.rider-nav a[aria-current] { color: var(--tomato); }
+.rider-page { display: grid; gap: 14px; align-content: start; width: min(720px, 100%); margin: 0 auto; padding: 16px 14px 32px; }
+.rider-app > .rider-page { width: 100%; padding-inline: max(14px, calc((100% - 700px) / 2)); overflow-y: auto; }
+.rider-page .btn { justify-self: start; }
+.rider-app .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.rider-app .stat { display: grid; padding: 13px 15px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
+.rider-app .stat strong { font-size: 1.55rem; line-height: 1.2; }
+.rider-app .stat span, .rider-app .stat small { color: var(--muted); }
+.grow { flex: 1; }
+
+.drive { position: relative; }
+.drive-map { height: 100%; border-radius: 0; }
+.sheet { position: absolute; z-index: 900; right: 0; bottom: 0; left: 0; display: grid; gap: 14px; max-height: 68%; padding: 18px 16px; overflow-y: auto; border-radius: 22px 22px 0 0; background: #fff; box-shadow: 0 -6px 30px rgb(29 26 25 / 20%); }
+.btn.big { min-height: 54px; font-size: 1.08rem; }
+.searching { display: flex; align-items: center; gap: 18px; }
+.pulse { position: relative; display: grid; place-items: center; width: 54px; height: 54px; flex: none; margin: 6px; border-radius: 50%; background: var(--leaf); color: #fff; }
+.pulse::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--leaf); animation: pulse 1.8s infinite ease-out; }
+@keyframes pulse { to { transform: scale(1.7); opacity: 0; } }
+.offer { display: grid; gap: 14px; }
+.ring { position: relative; display: grid; place-items: center; width: 68px; height: 68px; flex: none; }
+.ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke: #ebe7e4; stroke-width: 6; }
+.ring circle + circle { stroke: var(--leaf); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+.ring.soon circle + circle { stroke: var(--tomato); }
+.ring b { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.legs { display: grid; gap: 12px; padding: 14px; border-radius: 14px; background: var(--shade); }
+.legs li { display: flex; align-items: center; gap: 13px; }
+.legs li > span { display: grid; flex: 1; line-height: 1.3; }
+.legs small { color: var(--muted); }
+.legs svg { width: 22px; height: 22px; color: var(--leaf); }
+.offer-buttons { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.offer-buttons .btn { min-height: 54px; }
+.stop { display: grid; gap: 10px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.stop.first { border: 2px solid var(--leaf); }
+.stop-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 13px; background: var(--ink); color: #fff; }
+.stop-icon.home { background: var(--leaf); }
+@media (min-width: 900px) {
+  .sheet { top: 18px; right: auto; bottom: auto; left: 18px; width: 400px; max-height: calc(100% - 36px); border-radius: 20px; }
+}
+.sheet .btn { white-space: nowrap; flex: none; }
+.sheet .btn.grow { flex: 1; }

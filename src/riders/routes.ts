@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Response } from 'express';
 import { z } from 'zod';
+import { sourceQuery } from '../admin/queries.js';
 import { currentUser, requireAuth } from '../auth/tokens.js';
 import { acceptOffer, listOfferDetails, listOffers, rejectOffer } from '../dispatch/offers.js';
 import { AppError } from '../errors.js';
@@ -54,10 +55,11 @@ documentRoute({
   tag: 'Riders',
   summary: 'List riders with load and presence, online ones first (admin)',
   auth: true,
+  query: sourceQuery,
   response: z.object({ riders: z.array(riderSchema) }),
 });
-riderRouter.get('/', requireAuth('admin'), async (_req, res) => {
-  res.json({ riders: await listRiders() });
+riderRouter.get('/', requireAuth('admin'), async (req, res) => {
+  res.json({ riders: await listRiders(sourceQuery.parse(req.query).source) });
 });
 
 documentRoute({
