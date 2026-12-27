@@ -119,16 +119,20 @@ npm run simulate -- --url https://example.com     # a deployed server
 ```
 
 It exits with an error if an order is assigned twice, a rider goes over capacity, or an order is
-not delivered. Result of the 300-order run on a laptop, with batching and surge on:
+not delivered. Results on 27 December 2026 for `--orders 300 --riders 100 --spread 120`, with batching and surge on:
 
-| Measure | Result |
-| --- | --- |
-| Delivered | 300 of 300 in 79 seconds |
-| Double assignments, over capacity, server errors | 0, 0, 0 |
-| Ready until the rider sees the offer | 688 ms typical, 1545 ms at worst (riders check once a second) |
-| Offers declined and moved to another rider | 32 |
+| Measure | Laptop | Live on Railway |
+| --- | --- | --- |
+| Delivered | 300 of 300 in 161 s | 300 of 300 in 158 s |
+| Double assignments, over capacity, server errors | 0, 0, 0 | 0, 0, 0 |
+| Ready until the rider sees the offer (median, p95, max) | 552, 992, 1084 ms | 665, 1300, 1603 ms |
+| Ready until a rider accepts (median, p95, max) | 635, 1346, 2326 ms | 951, 1842, 3161 ms |
+| Offers declined and moved to another rider | 39 | 32 |
+| Tracking messages out of order | 0 of 219 | 0 of 229 |
 
-The same load was also run while the worker was killed and Redis and MySQL were restarted. All 300 orders
+Riders check for offers once a second, which is part of these times.
+
+300 orders were also run on the laptop while the worker was killed and Redis and MySQL were restarted. All of them
 were still delivered once each, with correct rider counters. Requests made while MySQL is down
 fail with a 503 and work when repeated.
 
